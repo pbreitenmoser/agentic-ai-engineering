@@ -8,8 +8,13 @@
          ├─ 2. fetch_wikipedia_article    article plain text      (function node)
          ├─ 3. summarizer_agent           summary (+ MeteoSwiss weather for Swiss places)
          │                                                         (reused agent)
-         ├─ 4. translator_agent_de/fr/it  translations, in parallel (new LlmAgents)
-         └─ 5. create_pdf_report          PDF → session artifact   (function node)
+         ├─ 4. summary_critic_agent       quality check over A2A   (external agent)
+         │      └─ verdict "revise" → summarizer revises once → checked again
+         ├─ 5. translator_agent_de/fr/it  translations, in parallel (new LlmAgents)
+         └─ 6. create_pdf_report          PDF → session artifact   (function node)
+
+Step 4 only runs if SUMMARY_CRITIC_A2A_URL points to the Summary Critic
+(a2a_servers/summary_critic), which runs as a separate service.
 
 Every ``ctx.run_node()`` call is a checkpointed child node, so its events (tool
 calls, outputs) appear in the session with their own author and node path.
@@ -24,12 +29,28 @@ from google.adk.workflow import node
 from google.genai import types
 
 from app.agent_repo.summarizer_agent import summarizer_agent
+from app.agent_repo.summary_critic_agent import (
+    SummaryCriticError,
+    critic_is_configured,
+    request_critique,
+)
 from app.agent_repo.translator_agent import LANGUAGES, translator_agents
 from app.agent_repo.wiki_report_team.pdf_report import build_report_pdf
 from app.agent_repo.wikipedia_agent import wikipedia_agent
 from app.agent_repo.wikipedia_agent.tools import fetch_wikipedia_article as _fetch_article
 
 WORKFLOW_NAME = "wiki_report_agent"  # = registry id (artifact download uses it)
+
+# How often the summarizer may revise its summary after a "revise" verdict.
+MAX_REVISIONS = 1
+
+# Tells the critic which content is expected although it is not in the article.
+CRITIC_GUIDELINES = (
+    "The summary is written for the reader's question and will be translated into German, "
+    "French and Italian. It may end with a 'Current weather' section: live data from the "
+    "MeteoSwiss weather tool for Swiss places in the article. That data is expected and "
+    "not part of the source text, so do not treat it as a faithfulness issue."
+)
 
 INTRO_MESSAGE = (
     "Hi! 📚 I'm the **Wiki Report** agent team. Ask me about any topic, e.g. "
@@ -79,6 +100,51 @@ async def create_pdf_report(ctx: Context, node_input: dict) -> dict:
     return {"filename": filename, "version": version, "size_bytes": len(pdf_bytes)}
 
 
+@node(name="summary_critic_agent")
+async def critique_summary(ctx: Context, node_input: dict):
+    """Ask the external Summary Critic (A2A) to evaluate the summary.
+
+    Yields the critique as a chat message (shown as a collapsible step) and as the
+    node output. If the critic is unreachable, the workflow goes on without it.
+    """
+    # Function nodes inherit the workflow as event author; author the critique as the
+    # critic, so the chat UI shows it as the step of a team member.
+    ctx.event_author = critique_summary.name
+    try:
+        critique = await request_critique(
+            node_input["summary"],
+            source=node_input["source"],
+            question=node_input["question"],
+            guidelines=CRITIC_GUIDELINES,
+        )
+    except SummaryCriticError as exc:
+        yield Event(
+            message=f"⚠️ The Summary Critic is not reachable ({exc}). Continuing without review.",
+            output={"verdict": "unavailable", "error": str(exc)},
+        )
+        return
+    yield Event(message=critique.pop("markdown"), output=critique)
+
+
+def _revision_prompt(question: str, summary: str, critique: dict, article_block: str) -> str:
+    feedback = [
+        f"- [{issue['severity']}] {issue['criterion']}: {issue['description']}"
+        + (f' (affected passage: "{issue["quote"]}")' if issue.get("quote") else "")
+        for issue in critique.get("issues", [])
+    ] + [f"- Suggestion: {s}" for s in critique.get("suggestions", [])]
+    return (
+        f'The user asked: "{question}"\n\n'
+        "An editor reviewed your summary of the Wikipedia article below. Revise the summary: "
+        "fix every issue, apply the suggestions and keep everything that was correct. Write "
+        "the summary in English and start directly with the summary itself (no introductory "
+        "sentence and no remarks about the revision), because it is translated and put into "
+        "a PDF as-is.\n\n"
+        "Editor feedback:\n" + "\n".join(feedback) + "\n\n"
+        f"Your previous summary:\n{summary}\n\n"
+        f"{article_block}"
+    )
+
+
 # ── Orchestrator (dynamic parent node) ────────────────────────────────────
 
 
@@ -87,7 +153,9 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     question = _text_of(node_input)
 
     # 1. Find the matching Wikipedia article
-    yield Event(message="🔎 **Step 1/4** – Looking for a matching Wikipedia article …")
+    review = critic_is_configured()
+    steps = 5 if review else 4
+    yield Event(message=f"🔎 **Step 1/{steps}** – Looking for a matching Wikipedia article …")
     selection: dict = await ctx.run_node(wikipedia_agent, question)
 
     if not selection.get("is_topic_request"):
@@ -114,9 +182,14 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
 
     # 2. Summarize (reused summarizer agent – incl. MeteoSwiss weather for Swiss places)
     yield Event(
-        message=f"📖 **Step 2/4** – Found [{article['title']}]({article['url']}). Summarizing …"
+        message=f"📖 **Step 2/{steps}** – Found [{article['title']}]({article['url']}). "
+        "Summarizing …"
     )
     truncation_note = " (article truncated to its first part)" if article["truncated"] else ""
+    article_block = (
+        f"[File: Wikipedia – {article['title']} ({article['url']}){truncation_note}]\n"
+        f"{article['text']}"
+    )
     summary: str = await ctx.run_node(
         summarizer_agent,
         f'The user asked: "{question}"\n\n'
@@ -124,13 +197,27 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         "and make sure the summary answers the question. Write the summary in English and "
         "start directly with the summary itself (no introductory sentence such as "
         "'Here is a summary'), because it is translated and put into a PDF as-is.\n\n"
-        f"[File: Wikipedia – {article['title']} ({article['url']}){truncation_note}]\n"
-        f"{article['text']}",
+        f"{article_block}",
     )
+
+    # 3. Quality check by the external Summary Critic (A2A), with up to MAX_REVISIONS revisions
+    critique: dict = {}
+    if review:
+        yield Event(message=f"🧐 **Step 3/{steps}** – The Summary Critic (A2A) reviews the summary …")
+        review_input = {"source": article["text"], "question": question}
+        critique = await ctx.run_node(critique_summary, {**review_input, "summary": summary})
+        for revision in range(1, MAX_REVISIONS + 1):
+            if critique.get("verdict") != "revise":
+                break
+            yield Event(message=f"✏️ Revising the summary based on the critique (revision {revision}) …")
+            summary = await ctx.run_node(
+                summarizer_agent, _revision_prompt(question, summary, critique, article_block)
+            )
+            critique = await ctx.run_node(critique_summary, {**review_input, "summary": summary})
 
     # 3. Translate – the three translator agents run in parallel
     yield Event(
-        message="🌍 **Step 3/4** – Translating into "
+        message=f"🌍 **Step {steps - 1}/{steps}** – Translating into "
         + ", ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
         + " (in parallel) …"
     )
@@ -140,7 +227,7 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     translations = dict(zip(translator_agents.keys(), (str(r) for r in results)))
 
     # 4. Build the PDF and hand it back
-    yield Event(message="📄 **Step 4/4** – Creating the PDF …")
+    yield Event(message=f"📄 **Step {steps}/{steps}** – Creating the PDF …")
     pdf: dict = await ctx.run_node(
         create_pdf_report,
         {
@@ -154,16 +241,31 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         f"/api/v1/artifacts/download?agent_id={WORKFLOW_NAME}&filename={pdf['filename']}"
     )
     languages = " · ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
+    quality = (
+        f"**Quality check:** {'✅ approved' if critique['verdict'] == 'approve' else '⚠️ not approved'}"
+        f" by the Summary Critic ({critique['overall_score']}/5)  \n"
+        if critique.get("verdict") in ("approve", "revise")
+        else ""
+    )
     yield Event(
         message=(
             f"### ✅ Your Wikipedia report is ready\n\n"
             f"**Topic:** [{article['title']}]({article['url']})  \n"
+            f"{quality}"
             f"**Languages:** {languages}\n\n"
             f"**[⬇️ Download PDF – {pdf['filename']}]({download_url})**\n\n"
             "The PDF is also listed in the **Artifacts** panel. Expand the steps above to see "
             "what each agent of the team produced."
         ),
-        output={"status": "ok", **pdf, "title": article["title"], "url": article["url"]},
+        output={
+            "status": "ok",
+            **pdf,
+            "title": article["title"],
+            "url": article["url"],
+            "critique": {k: critique.get(k) for k in ("verdict", "overall_score")}
+            if critique
+            else None,
+        },
     )
 
 

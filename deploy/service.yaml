@@ -127,6 +127,19 @@ spec:
             - name: AGENT_ENGINE_ID
               value: ""
 
+            # Summary Critic (external A2A agent, a2a_servers/summary_critic), e.g.
+            # https://<user>-summary-critic.hf.space. Empty: the Wiki Report team
+            # skips the quality check.
+            - name: SUMMARY_CRITIC_A2A_URL
+              value: ""
+            # Bearer token of the critic (its A2A_API_KEY), from Secret Manager:
+            #   printf %s "<key>" | gcloud secrets create summary-critic-api-key --data-file=-
+            # - name: SUMMARY_CRITIC_A2A_API_KEY
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: summary-critic-api-key
+            #       key: latest
+
             # ── OpenTelemetry → Cloud Trace (OTLP, telemetry.googleapis.com) ─
             # Needs the Telemetry API enabled and roles/cloudtrace.agent (or
             # roles/telemetry.tracesWriter) on the runtime service account.

@@ -10,6 +10,7 @@ from google.adk.workflow import BaseNode
 
 from app.agent_repo.greeting_agent import greeting_agent
 from app.agent_repo.summarizer_agent import summarizer_agent
+from app.agent_repo.summary_critic_agent import summary_critic_agent
 from app.agent_repo.translator_agent import LANGUAGES
 from app.agent_repo.wiki_report_team import wiki_report_workflow
 
@@ -40,6 +41,7 @@ AGENT_REGISTRY: dict[str, dict] = {
         "members": {
             "wikipedia_agent": {"label": "Wikipedia Researcher", "icon": "🔎"},
             "summarizer_agent": {"label": "Summarizer", "icon": "📝"},
+            "summary_critic_agent": {"label": "Summary Critic (A2A)", "icon": "🧐"},
             **{
                 f"translator_agent_{code}": {"label": f"{english} Translator", "icon": flag}
                 for code, (english, _native, flag) in LANGUAGES.items()
@@ -47,6 +49,15 @@ AGENT_REGISTRY: dict[str, dict] = {
         },
     },
 }
+
+# External A2A agent – only listed when SUMMARY_CRITIC_A2A_URL is configured.
+if summary_critic_agent is not None:
+    AGENT_REGISTRY["summary_critic_agent"] = {
+        "agent": summary_critic_agent,
+        "label": "Summary Critic",
+        "description": "External A2A agent: evaluates a summary against its source text.",
+        "icon": "🧐",
+    }
 
 # Optional capability flags forwarded to the UI (default: False).
 _UI_FLAGS = ("has_upload", "has_artifacts", "has_memory", "has_rag")

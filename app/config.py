@@ -80,6 +80,13 @@ RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
 # https://meteoswiss-mcp-xxxx.run.app/mcp, to use a separately running server.
 METEOSWISS_MCP_URL: str = os.getenv("METEOSWISS_MCP_URL", "")
 
+# Summary Critic: external A2A agent (a2a_servers/summary_critic) that evaluates the
+# summaries of the Wiki Report team. Base URL of the agent, e.g. http://localhost:8090
+# or https://<user>-<space>.hf.space. Empty (default): the quality check is skipped.
+SUMMARY_CRITIC_A2A_URL: str = os.getenv("SUMMARY_CRITIC_A2A_URL", "").rstrip("/")
+# Bearer token, if the critic was started with A2A_API_KEY.
+SUMMARY_CRITIC_A2A_API_KEY: str = os.getenv("SUMMARY_CRITIC_A2A_API_KEY", "")
+
 
 # ---------------------------------------------------------------------------
 # Gemini Enterprise Agent Platform initialization (formerly Vertex AI)

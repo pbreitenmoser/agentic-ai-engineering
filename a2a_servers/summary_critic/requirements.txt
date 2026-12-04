@@ -1,0 +1,6 @@
+# Runtime dependencies of the Summary Critic container (versions tested with the
+# main project's uv.lock).
+a2a-sdk[http-server]==0.3.26
+google-genai==2.34.0
+pydantic==2.14.4
+uvicorn==0.55.0
