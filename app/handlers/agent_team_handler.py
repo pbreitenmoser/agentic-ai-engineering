@@ -1,5 +1,6 @@
 """Handler for agent team management and orchestration."""
 
+import mimetypes
 from collections.abc import AsyncGenerator
 
 import structlog
@@ -118,9 +119,13 @@ class AgentTeamHandler:
 
         if files:
             for f in files:
-                mime: str = f.get("mime", "application/octet-stream")
                 data: bytes = f["data"]
-                name: str = f.get("name", "file")
+                name: str = f.get("name") or "file"
+                mime: str = f.get("mime") or "application/octet-stream"
+                # Browsers often send "" / octet-stream for e.g. .md or .csv;
+                # fall back to a guess based on the file extension.
+                if mime == "application/octet-stream":
+                    mime = mimetypes.guess_type(name)[0] or mime
 
                 if any(mime.startswith(p) for p in _TEXT_MIME_PREFIXES):
                     # Decode to string so the LLM can read it directly
@@ -130,7 +135,11 @@ class AgentTeamHandler:
                         decoded = data.decode("latin-1")
                     parts.append(Part(text=f"[File: {name}]\n{decoded}"))
                 else:
-                    parts.append(Part(inline_data={"mime_type": mime, "data": data}))
+                    # display_name becomes the artifact filename in
+                    # SaveFilesAsArtifactsPlugin (ADK strips it for non-Vertex).
+                    parts.append(Part(inline_data={
+                        "mime_type": mime, "data": data, "display_name": name,
+                    }))
 
         if text:
             parts.append(Part(text=text))
@@ -162,6 +171,31 @@ class AgentTeamHandler:
             )
         except Exception:
             logger.warning("Failed to log session state", exc_info=True)
+
+    @staticmethod
+    def _log_tool_usage(event) -> None:
+        """Log tool calls and grounding sources (useful to compare tools).
+
+        Function tools (e.g. load_web_page) appear as function calls; built-in
+        tools (e.g. url_context) run inside Gemini and only surface as
+        grounding metadata on the response.
+        """
+        for part in (event.content.parts if event.content else None) or []:
+            if part.function_call:
+                logger.info(
+                    "Tool call",
+                    author=event.author,
+                    tool=part.function_call.name,
+                    args=part.function_call.args,
+                )
+        gm = event.grounding_metadata
+        if gm and (gm.grounding_chunks or gm.web_search_queries):
+            logger.info(
+                "Grounding sources",
+                author=event.author,
+                sources=[c.web.uri for c in (gm.grounding_chunks or []) if c.web],
+                search_queries=gm.web_search_queries,
+            )
 
     async def get_agent_response(self, user_query: str, *, files: list[dict] | None = None) -> str:
         """Send a user query and return the final agent response text."""
@@ -222,6 +256,8 @@ class AgentTeamHandler:
                 session_id=self.session_id,
                 new_message=user_message,
             ):
+                self._log_tool_usage(event)
+
                 # Extract text from event content parts
                 if event.content and event.content.parts:
                     text = "".join(

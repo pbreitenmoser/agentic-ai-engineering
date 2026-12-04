@@ -9,6 +9,7 @@ To add a new agent:
 from google.adk.agents import LlmAgent
 
 from app.agent_repo.greeting_agent import greeting_agent
+from app.agent_repo.summarizer_agent import summarizer_agent
 
 
 AGENT_REGISTRY: dict[str, dict] = {
@@ -18,7 +19,18 @@ AGENT_REGISTRY: dict[str, dict] = {
         "description": "Welcomes students and helps them get started.",
         "icon": "👋",
     },
+    "summarizer_agent": {
+        "agent": summarizer_agent,
+        "label": "Summarizer",
+        "description": "Summarizes texts and uploaded documents.",
+        "icon": "📝",
+        "has_upload": True,
+        "has_artifacts": True,
+    },
 }
+
+# Optional capability flags forwarded to the UI (default: False).
+_UI_FLAGS = ("has_upload", "has_artifacts", "has_memory", "has_rag")
 
 
 def get_agent(agent_id: str) -> LlmAgent:
@@ -30,9 +42,9 @@ def get_agent(agent_id: str) -> LlmAgent:
 def list_agents() -> list[dict]:
     """Return metadata for all registered agents (for the UI).
 
-    The UI also understands the optional flags ``has_artifacts``,
-    ``has_memory`` and ``has_rag``; when set to True it shows the
-    corresponding panel for that agent.
+    The UI also understands the optional flags ``has_upload`` (shows the
+    file upload button), ``has_artifacts``, ``has_memory`` and ``has_rag``
+    (show the corresponding sidebar panel for that agent).
     """
     return [
         {
@@ -40,6 +52,7 @@ def list_agents() -> list[dict]:
             "label": meta["label"],
             "description": meta["description"],
             "icon": meta["icon"],
+            **{flag: bool(meta.get(flag, False)) for flag in _UI_FLAGS},
         }
         for agent_id, meta in AGENT_REGISTRY.items()
     ]

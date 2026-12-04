@@ -60,7 +60,9 @@ async function loadAgents() {
     agents = data.agents || [];
     const defaultId = data.default || (agents.length ? agents[0].id : null);
     renderAgentList();
-    if (defaultId) highlightAgent(defaultId);
+    // agent_ready may have arrived before the list loaded: re-apply it now
+    var activeId = selectedAgentId || defaultId;
+    if (activeId) highlightAgent(activeId);
   } catch (e) {
     console.error("Failed to load agents:", e);
   }
@@ -87,11 +89,14 @@ function highlightAgent(agentId) {
   for (const li of agentListEl.children) {
     li.classList.toggle("active", li.dataset.agentId === agentId);
   }
-  // Show file upload only for the summarizer agent
-  uploadBtn.style.display = (agentId === "summarizer_agent") ? "" : "none";
+  var agentMeta = agents.find(function (a) { return a.id === agentId; });
+
+  // Show file upload only for agents that support it (has_upload flag)
+  var canUpload = !!(agentMeta && agentMeta.has_upload);
+  uploadBtn.style.display = canUpload ? "" : "none";
+  if (!canUpload && pendingFiles.length) clearPendingFiles();
 
   // Show / hide Artifacts tab based on agent capabilities
-  var agentMeta = agents.find(function (a) { return a.id === agentId; });
   if (agentMeta && agentMeta.has_artifacts) {
     artifactsTabBtn.style.display = "";
   } else {
