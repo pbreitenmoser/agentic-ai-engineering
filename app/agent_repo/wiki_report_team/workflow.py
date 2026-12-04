@@ -152,10 +152,11 @@ def _revision_prompt(question: str, summary: str, critique: dict, article_block:
 async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     question = _text_of(node_input)
 
-    # 1. Find the matching Wikipedia article
+    # 1. Find the matching Wikipedia article. The progress message comes only after
+    # the researcher has decided: a greeting (e.g. the UI's automatic "please introduce
+    # yourself" on an agent switch) gets the intro without any "Step 1" message.
     review = critic_is_configured()
     steps = 5 if review else 4
-    yield Event(message=f"🔎 **Step 1/{steps}** – Looking for a matching Wikipedia article …")
     selection: dict = await ctx.run_node(wikipedia_agent, question)
 
     if not selection.get("is_topic_request"):
@@ -182,9 +183,10 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
 
     # 2. Summarize (reused summarizer agent – incl. MeteoSwiss weather for Swiss places)
     yield Event(
-        message=f"📖 **Step 2/{steps}** – Found [{article['title']}]({article['url']}). "
-        "Summarizing …"
+        message=f"🔎 **Step 1/{steps}** – Found the Wikipedia article "
+        f"[{article['title']}]({article['url']})."
     )
+    yield Event(message=f"📖 **Step 2/{steps}** – Summarizing the article …")
     truncation_note = " (article truncated to its first part)" if article["truncated"] else ""
     article_block = (
         f"[File: Wikipedia – {article['title']} ({article['url']}){truncation_note}]\n"
