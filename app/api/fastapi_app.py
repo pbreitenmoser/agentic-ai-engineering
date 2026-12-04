@@ -21,6 +21,12 @@ async def lifespan(app: FastAPI):
     logger.info("FastAPI application starting")
     yield
     logger.info("FastAPI application shutting down")
+    # Close MCP connections (terminates stdio MCP server subprocesses).
+    from app.agent_repo.summarizer_agent.meteoswiss_toolset import meteoswiss_toolset
+    try:
+        await meteoswiss_toolset.close()
+    except Exception:
+        logger.warning("Failed to close MeteoSwiss MCP toolset", exc_info=True)
 
 
 def create_app() -> FastAPI:

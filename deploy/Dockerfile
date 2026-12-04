@@ -30,6 +30,8 @@ RUN /usr/local/bin/python -m pip install --no-cache-dir uv \
 # Copy application source
 COPY agentic_ai_main.py ./
 COPY app/ ./app/
+# Custom MCP servers (started by the agents as stdio subprocesses)
+COPY mcp_servers/ ./mcp_servers/
 
 # Expose the port Cloud Run will route traffic to
 EXPOSE 8080

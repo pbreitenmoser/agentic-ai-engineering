@@ -41,6 +41,7 @@ let pendingFiles = [];  // { name, size, base64, mime }
 let isFirstConnect = true;
 let reconnectAttempts = 0;
 let pendingAgentSwitch = false;  // true when the user explicitly requested a switch
+let pendingToolResults = [];     // tool_result messages, rendered when the turn is done
 const MAX_RECONNECT_ATTEMPTS = 10;
 const BASE_RECONNECT_DELAY = 1000;  // ms
 
@@ -406,8 +407,15 @@ function handleServerMessage(data) {
     return;
   }
 
+  // Structured tool output (e.g. MeteoSwiss weather): collect, show under the answer
+  if (data.type === "tool_result") {
+    pendingToolResults.push(data);
+    return;
+  }
+
   if (data.type === "done") {
     typingEl.classList.remove("visible");
+    flushToolResults();
     currentAgentBubble = null;
     sendBtn.disabled = false;
     userInput.disabled = false;
@@ -424,6 +432,7 @@ function handleServerMessage(data) {
   }
 
   if (data.type === "error") {
+    flushToolResults();
     appendMessage("error", "System", data.content);
     typingEl.classList.remove("visible");
     currentAgentBubble = null;
@@ -443,6 +452,101 @@ function handleServerMessage(data) {
   }
 
   chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+// ── Tool result cards ───────────────────────────────────────
+
+// tool name -> function(content) returning a DOM element
+var TOOL_RENDERERS = {
+  get_current_weather: renderWeatherCard,
+};
+
+function flushToolResults() {
+  if (pendingToolResults.length === 0) return;
+  var container = document.createElement("div");
+  container.className = "tool-results";
+  pendingToolResults.forEach(function (r) {
+    var render = TOOL_RENDERERS[r.tool];
+    if (render) container.appendChild(render(r.content || {}));
+  });
+  pendingToolResults = [];
+  if (!container.children.length) return;
+
+  var body = currentAgentBubble && currentAgentBubble.querySelector(".message-body");
+  if (body) {
+    body.appendChild(container);           // below the agent's answer
+  } else {
+    container.classList.add("standalone"); // no text answer in this turn
+    chatContainer.appendChild(container);
+  }
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+function fmt(value, unit, decimals) {
+  if (value === null || value === undefined) return "–";
+  var n = Number(value);
+  return (decimals === undefined ? n : n.toFixed(decimals)) + (unit ? " " + unit : "");
+}
+
+function compass(deg) {
+  if (deg === null || deg === undefined) return "";
+  var dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return dirs[Math.round(Number(deg) / 45) % 8];
+}
+
+function weatherEmoji(m) {
+  if (m.precipitation_mm_10min > 0) return m.temperature_c <= 0.5 ? "🌨️" : "🌧️";
+  if (m.sunshine_min_10min >= 5) return "☀️";
+  if (m.sunshine_min_10min > 0) return "🌤️";
+  if (m.global_radiation_wm2 === 0) return "🌙";
+  return "☁️";
+}
+
+function renderWeatherCard(w) {
+  var card = document.createElement("div");
+  if (w.status !== "ok" || !w.measurements) {
+    card.className = "weather-card error";
+    card.textContent = "⚠️ " + (w.message || "Weather data unavailable.");
+    return card;
+  }
+  var m = w.measurements, st = w.station || {}, loc = w.location || {};
+  var observed = w.observed_at ? new Date(w.observed_at) : null;
+  var observedText = observed && !isNaN(observed)
+    ? observed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : "";
+
+  var rows = [
+    ["Humidity", fmt(m.humidity_pct, "%", 0)],
+    ["Wind", fmt(m.wind_speed_kmh, "km/h") + (m.wind_direction_deg !== null ? " " + compass(m.wind_direction_deg) : "")],
+    ["Gusts", fmt(m.wind_gust_kmh, "km/h")],
+    ["Precip. (10′)", fmt(m.precipitation_mm_10min, "mm")],
+    ["Sunshine (10′)", fmt(m.sunshine_min_10min, "min")],
+    ["Pressure", fmt(m.pressure_qff_hpa, "hPa")],
+  ];
+  if (m.snow_depth_cm > 0) rows.push(["Snow depth", fmt(m.snow_depth_cm, "cm")]);
+  if (m.dew_point_c !== null) rows.push(["Dew point", fmt(m.dew_point_c, "°C")]);
+
+  var grid = rows.map(function (r) {
+    return '<span class="label">' + r[0] + '</span><span>' + escapeHtml(r[1]) + '</span>';
+  }).join("");
+
+  var stationText = escapeHtml(st.name || "") + (st.abbr ? " (" + escapeHtml(st.abbr) + ")" : "") +
+    (st.altitude_m != null ? ", " + Math.round(st.altitude_m) + " m" : "") +
+    (st.distance_km != null ? ", " + st.distance_km + " km away" : "");
+  var link = st.url ? ' · <a href="' + escapeHtml(st.url) + '" target="_blank" rel="noopener">MeteoSwiss</a>' : "";
+
+  card.className = "weather-card";
+  card.innerHTML =
+    '<div class="weather-card-header">' +
+      '<span class="weather-card-emoji">' + weatherEmoji(m) + '</span>' +
+      '<div class="weather-card-place">' + escapeHtml(loc.query || loc.name || "") +
+        '<small title="' + escapeHtml(loc.name || "") + '">' + escapeHtml(loc.name || "") + '</small></div>' +
+      '<span class="weather-card-temp">' + escapeHtml(fmt(m.temperature_c, "°C", 1)) + '</span>' +
+    '</div>' +
+    '<div class="weather-card-grid">' + grid + '</div>' +
+    '<div class="weather-card-footer">Station ' + stationText +
+      (observedText ? '<br>Measured ' + observedText + link : link) + '</div>';
+  return card;
 }
 
 // ── Send user message ───────────────────────────────────────

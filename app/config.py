@@ -74,6 +74,12 @@ SESSION_BACKEND: str = os.getenv("SESSION_BACKEND", "VERTEX" if IS_CLOUD_RUN els
 # Format: projects/{project}/locations/{location}/ragCorpora/{id}
 RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
 
+# MeteoSwiss MCP server (mcp_servers/meteoswiss). Empty (default): the agent starts
+# the server itself as a stdio subprocess (works locally and inside the Cloud Run
+# container). Set to a Streamable HTTP endpoint, e.g. http://localhost:8081/mcp or
+# https://meteoswiss-mcp-xxxx.run.app/mcp, to use a separately running server.
+METEOSWISS_MCP_URL: str = os.getenv("METEOSWISS_MCP_URL", "")
+
 
 # ---------------------------------------------------------------------------
 # Gemini Enterprise Agent Platform initialization (formerly Vertex AI)

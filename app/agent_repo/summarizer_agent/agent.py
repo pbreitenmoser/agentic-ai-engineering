@@ -6,6 +6,7 @@ from google.adk.tools.load_web_page import load_web_page
 from google.adk.tools.google_search_tool import GoogleSearchTool
 
 from app import config
+from app.agent_repo.summarizer_agent.meteoswiss_toolset import meteoswiss_toolset
 from app.agent_repo.summarizer_agent.prompt import SUMMARIZER_AGENT_INSTRUCTION
 
 
@@ -28,8 +29,14 @@ summarizer_agent = LlmAgent(
         #   (HTML, PDF, images). Needs a Gemini 3+ model when combined with
         #   function tools such as load_artifacts / load_web_page.
         url_context,
-        # - load_web_page: function tool; this app fetches the URL itself
-        #   (requests + BeautifulSoup) and passes the extracted text to the model.
+        # - load_web_page: ADK's built-in function tool
+        #   (google.adk.tools.load_web_page). Unlike url_context it runs in this
+        #   process: ADK fetches the page and passes the extracted text to the model.
+        #   Requires beautifulsoup4 + lxml (see pyproject.toml).
         load_web_page,
+        # Custom MCP server (mcp_servers/meteoswiss): get_current_weather for
+        # Swiss locations mentioned in summarized content. Its results are also
+        # forwarded to the chat UI as weather cards (see agent_team_handler).
+        meteoswiss_toolset,
     ],
 )

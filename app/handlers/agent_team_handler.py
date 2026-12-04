@@ -1,5 +1,6 @@
 """Handler for agent team management and orchestration."""
 
+import json
 import mimetypes
 from collections.abc import AsyncGenerator
 
@@ -16,6 +17,9 @@ from app.context.artifacts.artifact_service_handler import artifact_service_hand
 from app.context.memory.memory_bank_handler import memory_bank_handler
 
 logger = structlog.get_logger(__name__)
+
+# Tools whose structured results are forwarded to the chat UI (see chat.js).
+_UI_TOOL_RESULTS = {"get_current_weather"}
 
 
 class AgentTeamHandler:
@@ -173,6 +177,37 @@ class AgentTeamHandler:
             logger.warning("Failed to log session state", exc_info=True)
 
     @staticmethod
+    def _extract_ui_tool_results(event) -> list[dict]:
+        """Return UI messages for function responses of tools in ``_UI_TOOL_RESULTS``.
+
+        MCP tool responses arrive as a dumped ``CallToolResult``; the typed
+        payload is in ``structuredContent`` (JSON text in ``content`` as fallback).
+        """
+        messages: list[dict] = []
+        for part in (event.content.parts if event.content else None) or []:
+            fr = part.function_response
+            if not fr or fr.name not in _UI_TOOL_RESULTS:
+                continue
+            response = fr.response or {}
+            payload = response.get("structuredContent") or response.get("structured_content")
+            if payload is None:
+                for item in response.get("content") or []:
+                    if item.get("type") == "text":
+                        try:
+                            payload = json.loads(item["text"])
+                            break
+                        except (ValueError, KeyError):
+                            pass
+            if isinstance(payload, dict):
+                messages.append({
+                    "type": "tool_result",
+                    "author": event.author or "agent",
+                    "tool": fr.name,
+                    "content": payload,
+                })
+        return messages
+
+    @staticmethod
     def _log_tool_usage(event) -> None:
         """Log tool calls and grounding sources (useful to compare tools).
 
@@ -239,7 +274,9 @@ class AgentTeamHandler:
         """Stream events from the agent runner via run_async.
 
         Yields dicts with keys: ``type`` (event kind) and ``content`` (text).
-        Only events that carry textual content are yielded to the caller.
+        Only events that carry textual content are yielded to the caller, plus
+        ``{"type": "tool_result", "tool": ..., "content": {...}}`` for tools in
+        ``_UI_TOOL_RESULTS`` (structured data the UI renders, e.g. weather cards).
 
         Args:
             user_query: The user's text message.
@@ -257,6 +294,10 @@ class AgentTeamHandler:
                 new_message=user_message,
             ):
                 self._log_tool_usage(event)
+
+                # Forward selected tool results (e.g. weather) for rich UI display
+                for tool_result in self._extract_ui_tool_results(event):
+                    yield tool_result
 
                 # Extract text from event content parts
                 if event.content and event.content.parts:
