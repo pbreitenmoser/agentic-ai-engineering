@@ -1,4 +1,4 @@
-"""Agent registry – maps agent_id to LlmAgent instances and display metadata.
+"""Agent registry – maps agent_id to agents (LlmAgent or Workflow) and display metadata.
 
 To add a new agent:
   1. Create a new sub-package under agent_repo/
@@ -6,10 +6,12 @@ To add a new agent:
   3. Add an entry to AGENT_REGISTRY
 """
 
-from google.adk.agents import LlmAgent
+from google.adk.workflow import BaseNode
 
 from app.agent_repo.greeting_agent import greeting_agent
 from app.agent_repo.summarizer_agent import summarizer_agent
+from app.agent_repo.translator_agent import LANGUAGES
+from app.agent_repo.wiki_report_team import wiki_report_workflow
 
 
 AGENT_REGISTRY: dict[str, dict] = {
@@ -27,14 +29,31 @@ AGENT_REGISTRY: dict[str, dict] = {
         "has_upload": True,
         "has_artifacts": True,
     },
+    # Agent team (dynamic ADK workflow): Wikipedia -> summary -> 3 translations -> PDF
+    "wiki_report_agent": {
+        "agent": wiki_report_workflow,
+        "label": "Wiki Report",
+        "description": "Agent team: Wikipedia article → summary → DE/FR/IT translations → PDF.",
+        "icon": "📚",
+        "has_artifacts": True,
+        # Display names of the team's agents (event authors) for the chat UI.
+        "members": {
+            "wikipedia_agent": {"label": "Wikipedia Researcher", "icon": "🔎"},
+            "summarizer_agent": {"label": "Summarizer", "icon": "📝"},
+            **{
+                f"translator_agent_{code}": {"label": f"{english} Translator", "icon": flag}
+                for code, (english, _native, flag) in LANGUAGES.items()
+            },
+        },
+    },
 }
 
 # Optional capability flags forwarded to the UI (default: False).
 _UI_FLAGS = ("has_upload", "has_artifacts", "has_memory", "has_rag")
 
 
-def get_agent(agent_id: str) -> LlmAgent:
-    """Look up an agent by ID. Raises KeyError if not found."""
+def get_agent(agent_id: str) -> BaseNode:
+    """Look up an agent (LlmAgent or Workflow) by ID. Raises KeyError if not found."""
     entry = AGENT_REGISTRY[agent_id]
     return entry["agent"]
 
@@ -44,7 +63,8 @@ def list_agents() -> list[dict]:
 
     The UI also understands the optional flags ``has_upload`` (shows the
     file upload button), ``has_artifacts``, ``has_memory`` and ``has_rag``
-    (show the corresponding sidebar panel for that agent).
+    (show the corresponding sidebar panel for that agent). ``members`` maps the
+    names of an agent team's inner agents to display labels/icons.
     """
     return [
         {
@@ -53,6 +73,7 @@ def list_agents() -> list[dict]:
             "description": meta["description"],
             "icon": meta["icon"],
             **{flag: bool(meta.get(flag, False)) for flag in _UI_FLAGS},
+            "members": meta.get("members", {}),
         }
         for agent_id, meta in AGENT_REGISTRY.items()
     ]

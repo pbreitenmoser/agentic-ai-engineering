@@ -1040,3 +1040,52 @@ header .status .dot.connected { background: #22c55e; }
   color: var(--error-text);
   border-color: #fecaca;
 }
+
+
+/* ── Agent team steps (collapsible inner-agent outputs) ────── */
+
+.message.agent.step {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 14px;
+  font-size: 0.9rem;
+}
+
+.message.agent.step .message-icon { font-size: 1.1rem; }
+
+.message.agent.step summary {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  list-style: none;
+  min-width: 0;
+}
+
+.message.agent.step summary::-webkit-details-marker { display: none; }
+
+.message.agent.step summary::before {
+  content: "\25B8";
+  color: var(--muted);
+}
+
+.message.agent.step details[open] summary::before { content: "\25BE"; }
+
+.message.agent.step .author { margin: 0; flex-shrink: 0; }
+
+.message.agent.step .step-preview {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.message.agent.step details[open] .step-preview { display: none; }
+
+.message.agent.step .content {
+  margin-top: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+}

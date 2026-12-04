@@ -305,10 +305,14 @@ class AgentTeamHandler:
                         part.text for part in event.content.parts if part.text
                     )
                     if text:
+                        author = event.author or "agent"
                         yield {
                             "type": "final" if event.is_final_response() else "partial",
-                            "author": event.author or "agent",
+                            "author": author,
                             "content": text,
+                            # Output of an inner agent of a team/workflow (not the root
+                            # agent itself) – the UI shows it as a collapsible step.
+                            "step": author != self.agent_id,
                         }
 
         except Exception as e:

@@ -12,6 +12,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Unicode font for the PDF reports of the Wiki Report team (French/Italian typography)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+
 # Copy dependency specification first (better layer caching)
 COPY pyproject.toml uv.lock ./
 

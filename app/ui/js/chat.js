@@ -444,8 +444,16 @@ function handleServerMessage(data) {
   // partial or final – stream into the agent bubble
   typingEl.classList.remove("visible");
 
-  if (!currentAgentBubble) {
-    currentAgentBubble = appendMessage("agent", friendlyAgentName(data.author), data.content, data.author);
+  // One bubble per author: agent teams stream progress messages from the
+  // orchestrator and outputs from their inner agents ("step" messages).
+  var author = data.author || "";
+  if (!currentAgentBubble || currentAgentBubble.dataset.author !== author) {
+    currentAgentBubble = data.step
+      ? appendStepMessage(author, data.content)
+      : appendMessage("agent", friendlyAgentName(author), data.content, author);
+    currentAgentBubble.dataset.author = author;
+  } else if (data.step) {
+    updateStepMessage(currentAgentBubble, data.content);
   } else {
     var contentNode = currentAgentBubble.querySelector(".content");
     contentNode.innerHTML = renderMarkdown(data.content);
@@ -595,8 +603,7 @@ function appendMessage(role, author, text, agentId) {
   // Look up icon for agent and user messages
   var iconHtml = "";
   if (role === "agent") {
-    var lookupId = agentId || selectedAgentId;
-    var agentMeta = agents.find(function (a) { return a.id === lookupId; });
+    var agentMeta = findAgentMeta(agentId || selectedAgentId);
     var icon = agentMeta ? agentMeta.icon : "\uD83E\uDD16";
     iconHtml = '<span class="message-icon">' + icon + '</span>';
   } else if (role === "user") {
@@ -637,8 +644,75 @@ function escapeHtml(str) {
  */
 function friendlyAgentName(author) {
   if (!author) return "Agent";
-  var meta = agents.find(function (a) { return a.id === author; });
+  var meta = findAgentMeta(author);
   return meta ? meta.label + " Agent" : author.replace(/_/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+}
+
+/**
+ * Display metadata ({label, icon}) for an agent id: a registered agent, or an
+ * inner agent of a team (``members`` in /api/v1/agents) – preferring the
+ * currently selected team.
+ */
+function findAgentMeta(agentId) {
+  if (!agentId) return null;
+  var meta = agents.find(function (a) { return a.id === agentId; });
+  if (meta) return meta;
+  var ordered = agents.slice().sort(function (a, b) {
+    return (b.id === selectedAgentId) - (a.id === selectedAgentId);
+  });
+  for (var i = 0; i < ordered.length; i++) {
+    var members = ordered[i].members || {};
+    if (members[agentId]) return members[agentId];
+  }
+  return null;
+}
+
+// ── Agent team steps (collapsible inner-agent outputs) ──────
+
+function stepContentHtml(text) {
+  var trimmed = (text || "").trim();
+  if (trimmed.charAt(0) === "{") {
+    try {  // structured output (e.g. Wikipedia agent) -> pretty JSON
+      return renderMarkdown("```json\n" + JSON.stringify(JSON.parse(trimmed), null, 2) + "\n```");
+    } catch (e) { /* not JSON – render as markdown */ }
+  }
+  return renderMarkdown(text);
+}
+
+function stepPreview(text) {
+  var trimmed = (text || "").trim();
+  if (trimmed.charAt(0) === "{") {
+    try {  // structured output: show the most telling fields
+      var obj = JSON.parse(trimmed);
+      var parts = [obj.title, obj.reason].filter(Boolean);
+      if (parts.length) trimmed = parts.join(" \u2013 ");
+    } catch (e) { /* not JSON */ }
+  }
+  var plain = trimmed.replace(/[#*`>{}"\[\]]/g, "").replace(/\s+/g, " ").trim();
+  return plain.length > 90 ? plain.slice(0, 90) + "\u2026" : plain;
+}
+
+function appendStepMessage(author, text) {
+  var meta = findAgentMeta(author);
+  var el = document.createElement("div");
+  el.className = "message agent step";
+  el.innerHTML =
+    '<span class="message-icon">' + (meta ? meta.icon : "\uD83E\uDD16") + '</span>' +
+    '<div class="message-body">' +
+      '<details>' +
+        '<summary><span class="author">' + escapeHtml(friendlyAgentName(author)) + '</span>' +
+        '<span class="step-preview"></span></summary>' +
+        '<div class="content"></div>' +
+      '</details>' +
+    '</div>';
+  chatContainer.appendChild(el);
+  updateStepMessage(el, text);
+  return el;
+}
+
+function updateStepMessage(el, text) {
+  el.querySelector(".step-preview").textContent = stepPreview(text);
+  el.querySelector(".content").innerHTML = stepContentHtml(text);
 }
 
 // ── Keyboard shortcut ───────────────────────────────────────
