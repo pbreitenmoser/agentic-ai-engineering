@@ -93,7 +93,7 @@ spec:
             - name: GOOGLE_CLOUD_LOCATION
               value: europe-west3
             - name: GOOGLE_CLOUD_STORAGE_BUCKET
-              value: agentic-ai-eng-bucket-ew3
+              value: agentic-ai-engineering-516611-bucket
             - name: GOOGLE_GENAI_USE_ENTERPRISE
               value: "TRUE"
 
@@ -127,18 +127,24 @@ spec:
             - name: AGENT_ENGINE_ID
               value: ""
 
-            # Summary Critic (external A2A agent, a2a_servers/summary_critic), e.g.
-            # https://<user>-summary-critic.hf.space. Empty: the Wiki Report team
+            # Summary Critic (external A2A agent, a2a_servers/summary_critic),
+            # deployed as the Cloud Run service `summary-critic` (see
+            # a2a_servers/summary_critic/README.md). Empty: the Wiki Report team
             # skips the quality check.
             - name: SUMMARY_CRITIC_A2A_URL
-              value: ""
-            # Bearer token of the critic (its A2A_API_KEY), from Secret Manager:
-            #   printf %s "<key>" | gcloud secrets create summary-critic-api-key --data-file=-
-            # - name: SUMMARY_CRITIC_A2A_API_KEY
-            #   valueFrom:
-            #     secretKeyRef:
-            #       name: summary-critic-api-key
-            #       key: latest
+              value: https://summary-critic-925578426918.europe-west3.run.app
+            # Bearer token of the critic (its A2A_API_KEY), from Secret Manager.
+            # The critic service reads the same secret. One-time setup:
+            #   openssl rand -hex 32 | tr -d '\n' | \
+            #     gcloud secrets create summary-critic-api-key --data-file=-
+            #   gcloud secrets add-iam-policy-binding summary-critic-api-key \
+            #     --member=serviceAccount:<PROJECT_NUMBER>-compute@developer.gserviceaccount.com \
+            #     --role=roles/secretmanager.secretAccessor
+            - name: SUMMARY_CRITIC_A2A_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: summary-critic-api-key
+                  key: latest
 
             # ── OpenTelemetry → Cloud Trace (OTLP, telemetry.googleapis.com) ─
             # Needs the Telemetry API enabled and roles/cloudtrace.agent (or

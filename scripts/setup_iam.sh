@@ -41,6 +41,7 @@ APIS=(
   cloudbuild.googleapis.com          # Cloud Build CI/CD
   artifactregistry.googleapis.com    # Artifact Registry (container images)
   logging.googleapis.com             # Cloud Logging
+  secretmanager.googleapis.com       # Secret Manager (Summary Critic API key)
 )
 gcloud services enable "${APIS[@]}" --project="${PROJECT_ID}"
 echo ""
