@@ -185,4 +185,4 @@ gcloud run deploy summary-critic --source a2a_servers/summary_critic --region eu
   --set-secrets A2A_API_KEY=summary-critic-api-key:latest
 ```
 
-The service account needs the role `roles/aiplatform.user`. Cloud Run sets `PORT=8080`, which the server uses.
+The service account needs the role `roles/aiplatform.user`. Cloud Run sets `PORT=8080`, which the server uses
