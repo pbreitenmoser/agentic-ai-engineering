@@ -229,6 +229,18 @@ To run the project, follow these steps:
 4. Switch to the `Wiki Report Agent`
 5. Ask a question (e.g. "Tell me about Brugg, Switzerland")
 
+### Session state and session log
+- **Session state** (`app/context/state`): serializable key-value pairs saved in the ADK session
+  (in memory locally, Agent Platform Sessions on Cloud Run).
+  - *Track task progress:* the Wiki Report workflow keeps its steps in `task_progress`
+    (status per step) and finished runs in `task_history`.
+  - *Accumulate information:* every summary (Summarizer and Wiki Report) is added to `summaries`;
+    `summary_count` and `last_summary` hold the count and the latest one.
+- **Session log** (`app/handlers/session_logger.py`): after each turn the whole session is printed
+  to stdout as a chronological list of user messages, agent responses and tool actions, followed by
+  the session state. It is off by default: set `SESSION_LOG_ENABLED=TRUE` in `.env` to turn it on
+  (further `SESSION_LOG_*` options in `.env.example`).
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code

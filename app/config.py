@@ -88,6 +88,16 @@ SUMMARY_CRITIC_A2A_URL: str = os.getenv("SUMMARY_CRITIC_A2A_URL", "").rstrip("/"
 SUMMARY_CRITIC_A2A_API_KEY: str = os.getenv("SUMMARY_CRITIC_A2A_API_KEY", "")
 
 
+# Readable session log (app/handlers/session_logger.py): after every turn the whole
+# session is printed to stdout as a chronological list of user messages, agent
+# responses and tool actions. Off by default; enable with SESSION_LOG_ENABLED=TRUE.
+SESSION_LOG_ENABLED: bool = os.getenv("SESSION_LOG_ENABLED", "FALSE").upper() == "TRUE"
+# Max characters per message / tool call or result / state value (0 = no limit).
+SESSION_LOG_MAX_CHARS: int = int(os.getenv("SESSION_LOG_MAX_CHARS", "1500"))
+SESSION_LOG_TOOL_MAX_CHARS: int = int(os.getenv("SESSION_LOG_TOOL_MAX_CHARS", "300"))
+SESSION_LOG_STATE_MAX_CHARS: int = int(os.getenv("SESSION_LOG_STATE_MAX_CHARS", "600"))
+
+
 # ---------------------------------------------------------------------------
 # Gemini Enterprise Agent Platform initialization (formerly Vertex AI)
 # ---------------------------------------------------------------------------

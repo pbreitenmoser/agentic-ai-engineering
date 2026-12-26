@@ -18,6 +18,10 @@ Step 4 only runs if SUMMARY_CRITIC_A2A_URL points to the Summary Critic
 
 Every ``ctx.run_node()`` call is a checkpointed child node, so its events (tool
 calls, outputs) appear in the session with their own author and node path.
+
+Session state (app/context/state): the orchestrator tracks its steps in
+``task_progress`` (finished runs in ``task_history``) and accumulates the final
+summary of every report in ``summaries``.
 """
 
 import asyncio
@@ -38,8 +42,20 @@ from app.agent_repo.translator_agent import LANGUAGES, translator_agents
 from app.agent_repo.wiki_report_team.pdf_report import build_report_pdf
 from app.agent_repo.wikipedia_agent import wikipedia_agent
 from app.agent_repo.wikipedia_agent.tools import fetch_wikipedia_article as _fetch_article
+from app.context.state import (
+    STEP_DONE,
+    STEP_IN_PROGRESS,
+    STEP_SKIPPED,
+    add_summary,
+    finish_task,
+    start_task,
+    update_step,
+)
 
 WORKFLOW_NAME = "wiki_report_agent"  # = registry id (artifact download uses it)
+
+# Steps tracked in the session state key ``task_progress``.
+TASK_STEPS = ["find_article", "fetch_article", "summarize", "review", "translate", "create_pdf"]
 
 # How often the summarizer may revise its summary after a "revise" verdict.
 MAX_REVISIONS = 1
@@ -162,7 +178,12 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     if not selection.get("is_topic_request"):
         yield Event(message=INTRO_MESSAGE, output={"status": "intro"})
         return
+
+    # Small talk does not start a task; every topic request is tracked in the state.
+    start_task(ctx.state, "wiki_report", TASK_STEPS, task_input=question)
     if not selection.get("found") or not selection.get("title"):
+        update_step(ctx.state, "find_article", "failed", selection.get("reason", ""))
+        finish_task(ctx.state, "stopped", "No fitting Wikipedia article found.")
         yield Event(
             message=f"😕 I couldn't find a fitting Wikipedia article. {selection.get('reason', '')}"
             "\n\nPlease rephrase your question or name the topic more precisely.",
@@ -175,6 +196,9 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         {"title": selection["title"], "language": selection.get("language", "en")},
     )
     if not article.get("text"):
+        update_step(ctx.state, "find_article", STEP_DONE, selection["title"])
+        update_step(ctx.state, "fetch_article", "failed", "Article could not be loaded.")
+        finish_task(ctx.state, "failed", "The article could not be loaded from Wikipedia.")
         yield Event(
             message=f"😕 The article **{selection['title']}** could not be loaded from Wikipedia.",
             output={"status": "fetch_failed"},
@@ -182,6 +206,12 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         return
 
     # 2. Summarize (reused summarizer agent – incl. MeteoSwiss weather for Swiss places)
+    update_step(ctx.state, "find_article", STEP_DONE, f"{article['title']} ({article['url']})")
+    update_step(
+        ctx.state, "fetch_article", STEP_DONE,
+        f"{len(article['text'])} characters" + (" (truncated)" if article["truncated"] else ""),
+    )
+    update_step(ctx.state, "summarize", STEP_IN_PROGRESS)
     yield Event(
         message=f"🔎 **Step 1/{steps}** – Found the Wikipedia article "
         f"[{article['title']}]({article['url']})."
@@ -204,20 +234,42 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
 
     # 3. Quality check by the external Summary Critic (A2A), with up to MAX_REVISIONS revisions
     critique: dict = {}
+    revisions = 0
+    update_step(ctx.state, "summarize", STEP_DONE, f"{len(summary)} characters")
     if review:
+        update_step(ctx.state, "review", STEP_IN_PROGRESS)
         yield Event(message=f"🧐 **Step 3/{steps}** – The Summary Critic (A2A) reviews the summary …")
         review_input = {"source": article["text"], "question": question}
         critique = await ctx.run_node(critique_summary, {**review_input, "summary": summary})
         for revision in range(1, MAX_REVISIONS + 1):
             if critique.get("verdict") != "revise":
                 break
+            revisions = revision
+            update_step(ctx.state, "review", STEP_IN_PROGRESS, f"revision {revision}")
             yield Event(message=f"✏️ Revising the summary based on the critique (revision {revision}) …")
             summary = await ctx.run_node(
                 summarizer_agent, _revision_prompt(question, summary, critique, article_block)
             )
             critique = await ctx.run_node(critique_summary, {**review_input, "summary": summary})
+        update_step(
+            ctx.state, "review", STEP_DONE,
+            f"verdict: {critique.get('verdict')}"
+            + (f", score {critique['overall_score']}/5" if critique.get("overall_score") else "")
+            + f", {revisions} revision(s)",
+        )
+    else:
+        update_step(ctx.state, "review", STEP_SKIPPED, "Summary Critic not configured.")
+
+    # The final (possibly revised) summary is accumulated in the session state.
+    add_summary(
+        ctx.state, summary,
+        source=f"Wikipedia – {article['title']} ({article['url']})",
+        agent="summarizer_agent", question=question,
+        critic_verdict=critique.get("verdict"), revisions=revisions,
+    )
 
     # 3. Translate – the three translator agents run in parallel
+    update_step(ctx.state, "translate", STEP_IN_PROGRESS)
     yield Event(
         message=f"🌍 **Step {steps - 1}/{steps}** – Translating into "
         + ", ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
@@ -227,6 +279,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         *(ctx.run_node(agent, summary, use_sub_branch=True) for agent in translator_agents.values())
     )
     translations = dict(zip(translator_agents.keys(), (str(r) for r in results)))
+    update_step(ctx.state, "translate", STEP_DONE, ", ".join(translations))
+    update_step(ctx.state, "create_pdf", STEP_IN_PROGRESS)
 
     # 4. Build the PDF and hand it back
     yield Event(message=f"📄 **Step {steps}/{steps}** – Creating the PDF …")
@@ -243,6 +297,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         f"/api/v1/artifacts/download?agent_id={WORKFLOW_NAME}&filename={pdf['filename']}"
     )
     languages = " · ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
+    update_step(ctx.state, "create_pdf", STEP_DONE, pdf["filename"])
+    finish_task(ctx.state, "completed", f"PDF {pdf['filename']}")
     quality = (
         f"**Quality check:** {'✅ approved' if critique['verdict'] == 'approve' else '⚠️ not approved'}"
         f" by the Summary Critic ({critique['overall_score']}/5)  \n"
