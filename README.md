@@ -221,6 +221,14 @@ The application will be available at **http://localhost:8000**. The chat interfa
 
 When you open the chat, the **greeting agent** welcomes you. It is the default agent: a teaching assistant for this lecture. Ask it for help with setting up and running the project, or for resources to prepare for the upcoming sessions.
 
+### Project implementation
+To run the project, follow these steps:
+1. Setup everything above (default setup as per the base repo instructions)
+2. Go into `a2a_servers/summary_critic` and follow the README.md ("Run with Docker" and Option "With Vertex AI" preferred)
+3. Open the browser at http://localhost:8000/
+4. Switch to the `Wiki Report Agent`
+5. Ask a question (e.g. "Tell me about Brugg, Switzerland")
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code
