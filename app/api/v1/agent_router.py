@@ -181,20 +181,27 @@ async def delete_all_memories(agent_id: str = Query(..., description="Agent ID")
 @agent_router.get("/rag/files")
 async def get_rag_files() -> dict:
     """List all files in the RAG corpus."""
-    if not rag_engine_handler.available:
-        return {"files": [], "error": "RAG engine not available"}
-    return {"files": await rag_engine_handler.list_files()}
+    try:
+        corpus_exists = await rag_engine_handler.find_corpus() is not None
+        files = await rag_engine_handler.list_files() if corpus_exists else []
+        return {"files": files, "corpus_exists": corpus_exists}
+    except Exception as e:
+        return {"files": [], "error": str(e)}
 
 
 class RagImportRequest(BaseModel):
     gcs_uris: list[str]
+    create_corpus: bool = False  # confirmation, because a corpus causes running costs
 
 
 @agent_router.post("/rag/import")
 async def import_rag_files(body: RagImportRequest) -> dict:
     """Import files from GCS URIs into the RAG corpus."""
-    if not rag_engine_handler.available:
-        return {"status": "error", "message": "RAG engine not available"}
+    try:
+        if not body.create_corpus and await rag_engine_handler.find_corpus() is None:
+            return {"status": "confirm_create", "message": "There is no RAG corpus yet."}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
     return await rag_engine_handler.import_files(body.gcs_uris)
 
 
@@ -203,6 +210,4 @@ async def delete_rag_file(
     file_name: str = Query(..., description="RAG file resource name"),
 ) -> dict:
     """Delete a file from the RAG corpus."""
-    if not rag_engine_handler.available:
-        return {"status": "error", "message": "RAG engine not available"}
     return await rag_engine_handler.delete_file(file_name)

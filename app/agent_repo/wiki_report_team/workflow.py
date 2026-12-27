@@ -6,17 +6,20 @@
          ├─ 1. wikipedia_agent            find the best article   (new LlmAgent + tool)
          │      ├─ memory tools: load memories / memorize the session (Memory Bank)
          │      ├─ artifact tools: list / save / load documents (Cloud Storage)
+         │      ├─ question about the user's documents → document_qa_agent answers, stop
          │      └─ no topic / no article → answer directly and stop
          ├─ 2. fetch_wikipedia_article    article plain text      (function node)
-         ├─ 3. summarizer_agent           summary (+ MeteoSwiss weather for Swiss places)
+         ├─ 3. document_qa_agent          facts from the user's own documents (reused agent, RAG)
+         ├─ 4. summarizer_agent           summary (+ MeteoSwiss weather for Swiss places)
          │                                                         (reused agent)
-         ├─ 4. summary_critic_agent       quality check over A2A   (external agent)
+         ├─ 5. summary_critic_agent       quality check over A2A   (external agent)
          │      └─ verdict "revise" → summarizer revises once → checked again
-         ├─ 5. translator_agent_de/fr/it  translations, in parallel (new LlmAgents)
-         └─ 6. create_pdf_report          PDF → session artifact   (function node)
+         ├─ 6. translator_agent_de/fr/it  translations, in parallel (new LlmAgents)
+         └─ 7. create_pdf_report          PDF → session artifact   (function node)
                                           (+ saved file, if the user asked to save it)
 
-Step 4 only runs if SUMMARY_CRITIC_A2A_URL points to the Summary Critic
+Step 3 only runs if the user imported documents ("RAG Docs" panel, app/context/rag).
+Step 5 only runs if SUMMARY_CRITIC_A2A_URL points to the Summary Critic
 (a2a_servers/summary_critic), which runs as a separate service.
 
 Every ``ctx.run_node()`` call is a checkpointed child node, so its events (tool
@@ -33,6 +36,7 @@ wikipedia_agent is the only agent with these tools. It answers requests about th
 """
 
 import asyncio
+import itertools
 import re
 from typing import Any
 
@@ -41,6 +45,11 @@ from google.adk import Context, Event, Workflow
 from google.adk.workflow import node
 from google.genai import types
 
+from app.agent_repo.document_qa_agent import (
+    NO_RELEVANT_DOCUMENTS,
+    document_qa_agent,
+    research_prompt,
+)
 from app.agent_repo.summarizer_agent import summarizer_agent
 from app.agent_repo.summary_critic_agent import (
     SummaryCriticError,
@@ -57,6 +66,7 @@ from app.context.artifacts.artifact_storage_service import (
     strip_accents,
 )
 from app.context.memory.memory_tools import MEMORY_TOOLS
+from app.context.rag.rag_engine_handler import rag_engine_handler
 from app.context.state import (
     STEP_DONE,
     STEP_IN_PROGRESS,
@@ -72,7 +82,10 @@ logger = structlog.get_logger(__name__)
 WORKFLOW_NAME = "wiki_report_agent"  # = registry id (artifact download uses it)
 
 # Steps tracked in the session state key ``task_progress``.
-TASK_STEPS = ["find_article", "fetch_article", "summarize", "review", "translate", "create_pdf"]
+TASK_STEPS = [
+    "find_article", "fetch_article", "search_documents", "summarize", "review", "translate",
+    "create_pdf",
+]
 
 # How often the summarizer may revise its summary after a "revise" verdict.
 MAX_REVISIONS = 1
@@ -82,7 +95,8 @@ CRITIC_GUIDELINES = (
     "The summary is written for the reader's question and will be translated into German, "
     "French and Italian. It may end with a 'Current weather' section: live data from the "
     "MeteoSwiss weather tool for Swiss places in the article. That data is expected and "
-    "not part of the source text, so do not treat it as a faithfulness issue."
+    "not part of the source text, so do not treat it as a faithfulness issue. A section "
+    "'From your documents' is also expected; its facts are at the end of the source text."
 )
 
 INTRO_MESSAGE = (
@@ -177,8 +191,20 @@ def _user_context_block(user_context: str | None) -> str:
     return (
         "Remembered from earlier sessions with this user. Preferences about length, format "
         "or focus take precedence over your default summary format and over the request for "
-        "a complete overview. Take all facts from the article, and do not mention these "
+        "a complete overview. Take all facts from the sources below, and do not mention these "
         f"notes in the summary:\n{user_context}\n\n"
+    )
+
+
+def _documents_block(findings: str) -> str:
+    """Prompt section with facts from the user's documents (empty if there are none)."""
+    if not findings:
+        return ""
+    return (
+        "\n\n[Findings from the reader's own documents, collected by the Document Q&A agent. "
+        "Put them in a separate section 'From your documents' after the summary of the article "
+        "and keep the cited sources. If they contradict the article, point it out.]\n"
+        f"{findings}"
     )
 
 
@@ -214,9 +240,12 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     # 1. Find the matching Wikipedia article. The progress message comes only after
     # the researcher has decided: a greeting (e.g. the UI's automatic "please introduce
     # yourself" on an agent switch) gets the intro without any "Step 1" message.
-    review = critic_is_configured()
-    steps = 5 if review else 4
     selection: dict = await ctx.run_node(wikipedia_agent, question)
+
+    if selection.get("is_document_question"):
+        answer = await ctx.run_node(document_qa_agent, question)
+        yield Event(message=str(answer), output={"status": "documents"})
+        return
 
     # The flag decides, because the model sometimes fills storage_reply for a greeting, too.
     storage_reply = selection.get("storage_reply") if selection.get("is_storage_request") else None
@@ -257,22 +286,48 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         )
         return
 
-    # 2. Summarize (reused summarizer agent – incl. MeteoSwiss weather for Swiss places)
+    review = critic_is_configured()
+    search_docs = await rag_engine_handler.has_documents()
+    total = 4 + review + search_docs
+    numbers = itertools.count(1)
+
+    def step() -> str:
+        return f"**Step {next(numbers)}/{total}**"
+
     update_step(ctx.state, "find_article", STEP_DONE, f"{article['title']} ({article['url']})")
     update_step(
         ctx.state, "fetch_article", STEP_DONE,
         f"{len(article['text'])} characters" + (" (truncated)" if article["truncated"] else ""),
     )
-    update_step(ctx.state, "summarize", STEP_IN_PROGRESS)
     yield Event(
-        message=f"🔎 **Step 1/{steps}** – Found the Wikipedia article "
+        message=f"🔎 {step()} – Found the Wikipedia article "
         f"[{article['title']}]({article['url']})."
     )
-    yield Event(message=f"📖 **Step 2/{steps}** – Summarizing the article …")
+
+    # 2. Search the user's own documents (reused Document Q&A agent)
+    findings = ""
+    if search_docs:
+        update_step(ctx.state, "search_documents", STEP_IN_PROGRESS)
+        yield Event(message=f"🗂️ {step()} – Searching your documents …")
+        findings = str(
+            await ctx.run_node(document_qa_agent, research_prompt(article["title"], question))
+        ).strip()
+        if NO_RELEVANT_DOCUMENTS in findings:
+            findings = ""
+        update_step(
+            ctx.state, "search_documents", STEP_DONE,
+            f"{len(findings)} characters" if findings else "Nothing relevant found.",
+        )
+    else:
+        update_step(ctx.state, "search_documents", STEP_SKIPPED, "No documents imported.")
+
+    # 3. Summarize (reused summarizer agent – incl. MeteoSwiss weather for Swiss places)
+    update_step(ctx.state, "summarize", STEP_IN_PROGRESS)
+    yield Event(message=f"📖 {step()} – Summarizing the article …")
     truncation_note = " (article truncated to its first part)" if article["truncated"] else ""
     article_block = (
         f"[File: Wikipedia – {article['title']} ({article['url']}){truncation_note}]\n"
-        f"{article['text']}"
+        f"{article['text']}{_documents_block(findings)}"
     )
     user_context = _user_context_block(selection.get("user_context"))
     summary: str = await ctx.run_node(
@@ -285,14 +340,14 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         f"{user_context}{article_block}",
     )
 
-    # 3. Quality check by the external Summary Critic (A2A), with up to MAX_REVISIONS revisions
+    # 4. Quality check by the external Summary Critic (A2A), with up to MAX_REVISIONS revisions
     critique: dict = {}
     revisions = 0
     update_step(ctx.state, "summarize", STEP_DONE, f"{len(summary)} characters")
     if review:
         update_step(ctx.state, "review", STEP_IN_PROGRESS)
-        yield Event(message=f"🧐 **Step 3/{steps}** – The Summary Critic (A2A) reviews the summary …")
-        review_input = {"source": article["text"], "question": question}
+        yield Event(message=f"🧐 {step()} – The Summary Critic (A2A) reviews the summary …")
+        review_input = {"source": article["text"] + _documents_block(findings), "question": question}
         critique = await ctx.run_node(critique_summary, {**review_input, "summary": summary})
         for revision in range(1, MAX_REVISIONS + 1):
             if critique.get("verdict") != "revise":
@@ -322,10 +377,10 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         critic_verdict=critique.get("verdict"), revisions=revisions,
     )
 
-    # 3. Translate – the three translator agents run in parallel
+    # 5. Translate – the three translator agents run in parallel
     update_step(ctx.state, "translate", STEP_IN_PROGRESS)
     yield Event(
-        message=f"🌍 **Step {steps - 1}/{steps}** – Translating into "
+        message=f"🌍 {step()} – Translating into "
         + ", ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
         + " (in parallel) …"
     )
@@ -336,8 +391,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     update_step(ctx.state, "translate", STEP_DONE, ", ".join(translations))
     update_step(ctx.state, "create_pdf", STEP_IN_PROGRESS)
 
-    # 4. Build the PDF and hand it back
-    yield Event(message=f"📄 **Step {steps}/{steps}** – Creating the PDF …")
+    # 6. Build the PDF and hand it back
+    yield Event(message=f"📄 {step()} – Creating the PDF …")
     pdf: dict = await ctx.run_node(
         create_pdf_report,
         {
@@ -371,7 +426,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
             f"### ✅ Your Wikipedia report is ready\n\n"
             f"**Topic:** [{article['title']}]({article['url']})  \n"
             f"{quality}"
-            f"**Languages:** {languages}\n\n"
+            + ("**Your documents:** 🗂️ relevant facts included  \n" if findings else "")
+            + f"**Languages:** {languages}\n\n"
             f"**[⬇️ Download PDF – {pdf['filename']}]({download_url(WORKFLOW_NAME, pdf['filename'])})**\n\n"
             f"{storage_note}\n\n"
             "The PDF is also listed in the **Artifacts** panel. Expand the steps above to see "
@@ -392,7 +448,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
 wiki_report_workflow = Workflow(
     name=WORKFLOW_NAME,
     description=(
-        "Agent team: finds a Wikipedia article for a question, summarizes it, translates "
+        "Agent team: finds a Wikipedia article for a question, adds facts from the user's own "
+        "documents, summarizes it, translates "
         "the summary into German, French and Italian and returns a PDF."
     ),
     edges=[("START", wiki_report_orchestrator)],

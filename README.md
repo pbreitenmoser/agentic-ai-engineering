@@ -273,6 +273,30 @@ Saving a file under the same name adds a new version; the app shows the latest o
 `app/context/artifacts/artifact_storage_service.py`, the tools for `.md` and `.pdf` files are in
 `app/context/artifacts/artifact_tools.py`. To use them in another agent, add `*ARTIFACT_TOOLS` to its `tools`.
 
+### Document Q&A (RAG)
+The **Document Q&A** agent answers questions about your own documents and cites the sources. The documents
+are indexed by RAG Engine.
+
+> **Costs:** the first import creates a RAG corpus, after you confirm it. In `europe-west3`, RAG Engine uses a
+> [Spanner database](https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/rag-engine/understanding-ragmanageddb)
+> that is billed to your project continuously, even without requests. See
+> [RAG Engine billing](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-engine-billing)
+> for the prices and for how to stop it.
+
+1. For documents that are not in English, set `RAG_EMBEDDING_MODEL=text-multilingual-embedding-002` in `.env`
+   **before** the first import. An existing corpus keeps its model.
+2. Upload a document: `gcloud storage cp report.pdf gs://<BUCKET_NAME>/rag/`
+3. Switch to the **Document Q&A** agent, open the **RAG Docs** panel and import `gs://<BUCKET_NAME>/rag/report.pdf`.
+4. Ask a question about it.
+
+For ease of testing, a PDF document about the Matterhorn can be found at `resources/report.pdf
+
+The agent is also a member of the **Wiki Report** team. If there are documents, the team searches them for
+every report and adds relevant facts as a section "From your documents". Questions such as *"What do my
+documents say about glaciers?"* are answered directly. If the Summary Critic is configured, it receives these
+facts, too. The service is in `app/context/rag/rag_engine_handler.py`, the search tool in
+`app/context/rag/rag_tools.py`.
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code

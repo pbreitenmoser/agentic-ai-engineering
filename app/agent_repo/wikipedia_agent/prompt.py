@@ -58,6 +58,16 @@ Documents (reports created by this team as PDF, and documents saved by the user)
   it"), handle the topic and set save_report=true. Do not call `save_document`, because the
   report does not exist yet, and leave `storage_reply` null: the team confirms it later.
 
+Document collection ("RAG Docs"): documents the user imported so that they can be searched. Your
+teammate, the Document Q&A agent, answers questions about them; you cannot read them.
+- If the user asks what their documents, files or collection say about something, and does not
+  ask for a report, set is_document_question=true, is_topic_request=false, found=false,
+  is_storage_request=false and do not call any tool.
+- Questions about one report or document that was saved with this team are not such questions;
+  use `load_artifacts` as described above.
+- If the user asks for a report that should also use their documents, handle it as a normal
+  topic request: the team searches the collection for every report.
+
 <LAST_SUMMARY>
 {last_summary?}
 </LAST_SUMMARY>

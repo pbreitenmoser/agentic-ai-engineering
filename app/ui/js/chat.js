@@ -32,6 +32,7 @@ const savedArtifactListEl = document.getElementById("saved-artifact-list");
 const memoryListEl    = document.getElementById("memory-list");
 const memoryDeleteAllBtn = document.getElementById("memory-delete-all");
 const ragFileListEl   = document.getElementById("rag-file-list");
+const ragImportBtn    = document.getElementById("rag-import-btn");
 const ragGcsInput     = document.getElementById("rag-gcs-input");
 
 // ── State ───────────────────────────────────────────────────
@@ -339,10 +340,10 @@ async function loadRagFiles() {
   try {
     var resp = await fetch("/api/v1/rag/files");
     var data = await resp.json();
-    renderRagFileList(data.files || []);
+    renderRagFileList(data.files || [], data.error);
   } catch (e) {
     console.error("Failed to load RAG files:", e);
-    renderRagFileList([]);
+    renderRagFileList([], e.message);
   }
 }
 
@@ -354,8 +355,12 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
-function renderRagFileList(files) {
+function renderRagFileList(files, error) {
   ragFileListEl.innerHTML = "";
+  if (error) {
+    ragFileListEl.innerHTML = '<p class="rag-empty">Could not load documents: ' + escapeHtml(error) + '</p>';
+    return;
+  }
   if (files.length === 0) {
     ragFileListEl.innerHTML = '<p class="rag-empty">No documents yet.</p>';
     return;
@@ -378,13 +383,18 @@ function renderRagFileList(files) {
 async function importRagFile() {
   var uri = ragGcsInput.value.trim();
   if (!uri) return;
+  ragImportBtn.disabled = true;
+  ragImportBtn.textContent = "Importing\u2026";
   try {
-    var resp = await fetch("/api/v1/rag/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gcs_uris: [uri] }),
-    });
-    var data = await resp.json();
+    var data = await postRagImport(uri, false);
+    if (data.status === "confirm_create") {
+      if (!confirm(
+        "This is the first document, so a RAG corpus will be created.\n\n" +
+        "RAG Engine may then run a database in your Google Cloud project that is billed " +
+        "continuously, even when you don't use it. Continue?"
+      )) return;
+      data = await postRagImport(uri, true);
+    }
     if (data.status === "ok") {
       ragGcsInput.value = "";
       loadRagFiles();
@@ -394,7 +404,19 @@ async function importRagFile() {
   } catch (e) {
     console.error("Failed to import RAG file:", e);
     alert("Import failed: " + e.message);
+  } finally {
+    ragImportBtn.disabled = false;
+    ragImportBtn.textContent = "Import";
   }
+}
+
+async function postRagImport(uri, createCorpus) {
+  var resp = await fetch("/api/v1/rag/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gcs_uris: [uri], create_corpus: createCorpus }),
+  });
+  return resp.json();
 }
 
 async function deleteRagFile(fileName) {

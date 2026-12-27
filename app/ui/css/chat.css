@@ -536,12 +536,17 @@ header .status .dot.connected { background: #22c55e; }
   padding: 6px 14px;
   border: none;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--primary);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.rag-import-bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .rag-import-bar button:hover {

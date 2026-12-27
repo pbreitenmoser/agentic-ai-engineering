@@ -31,6 +31,11 @@ class WikiPageSelection(BaseModel):
         None,
         description="Answer to the user if is_storage_request is true, otherwise null.",
     )
+    is_document_question: bool = Field(
+        False,
+        description="True only if the user asks about the content of their document collection "
+        "(RAG Docs) and does not want a report.",
+    )
     save_report: bool = Field(
         False,
         description="True if the PDF of the report requested in this message should be saved.",

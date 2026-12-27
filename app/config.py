@@ -70,7 +70,7 @@ MEMORY_BANK_LOCATION: str = os.getenv("MEMORY_BANK_LOCATION", GOOGLE_CLOUD_LOCAT
 # Defaults to "IN_MEMORY" locally, "VERTEX" on Cloud Run.
 SESSION_BACKEND: str = os.getenv("SESSION_BACKEND", "VERTEX" if IS_CLOUD_RUN else "IN_MEMORY")
 
-# Agent Platform RAG Engine corpus resource name (auto-created if empty).
+# Agent Platform RAG Engine corpus resource name (created on the first import if empty).
 # Format: projects/{project}/locations/{location}/ragCorpora/{id}
 RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
 
