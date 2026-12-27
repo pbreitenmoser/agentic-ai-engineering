@@ -42,8 +42,8 @@ def conversation_events(events: list[Event], agent_name: str) -> list[Event]:
 async def memorize_session(tool_context: ToolContext) -> dict:
     """Save the current chat session to the long-term memory of the user.
 
-    Call this only if the user asks to remember, memorize or save something or the
-    whole conversation. The session includes the user's current message.
+    Call this only if the user asks to remember or memorize something, or to save the
+    conversation. It does not save documents. The session includes the user's current message.
 
     Returns:
         A dict with "status" ("saved", "empty" or "error") and a "message".

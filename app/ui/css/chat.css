@@ -338,6 +338,62 @@ header .status .dot.connected { background: #22c55e; }
   color: var(--text);
 }
 
+.artifact-heading {
+  margin: 14px 14px 0;
+  padding: 0 14px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.artifact-row {
+  display: flex;
+  align-items: center;
+}
+
+.artifact-row .artifact-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.artifact-save {
+  padding: 6px;
+  border: none;
+  background: none;
+  font-size: 0.95rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.artifact-delete {
+  padding: 6px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.artifact-delete:hover {
+  color: #e74c3c;
+}
+
+.artifact-delete:disabled,
+.artifact-save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.artifact-time {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .artifact-item:hover {
   background: var(--bg);
 }

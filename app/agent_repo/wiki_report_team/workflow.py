@@ -5,6 +5,7 @@
     wiki_report_orchestrator  (dynamic parent node: decides at runtime what to run)
          ├─ 1. wikipedia_agent            find the best article   (new LlmAgent + tool)
          │      ├─ memory tools: load memories / memorize the session (Memory Bank)
+         │      ├─ artifact tools: list / save / load documents (Cloud Storage)
          │      └─ no topic / no article → answer directly and stop
          ├─ 2. fetch_wikipedia_article    article plain text      (function node)
          ├─ 3. summarizer_agent           summary (+ MeteoSwiss weather for Swiss places)
@@ -13,6 +14,7 @@
          │      └─ verdict "revise" → summarizer revises once → checked again
          ├─ 5. translator_agent_de/fr/it  translations, in parallel (new LlmAgents)
          └─ 6. create_pdf_report          PDF → session artifact   (function node)
+                                          (+ saved file, if the user asked to save it)
 
 Step 4 only runs if SUMMARY_CRITIC_A2A_URL points to the Summary Critic
 (a2a_servers/summary_critic), which runs as a separate service.
@@ -24,15 +26,17 @@ Session state (app/context/state): the orchestrator tracks its steps in
 ``task_progress`` (finished runs in ``task_history``) and accumulates the final
 summary of every report in ``summaries``.
 
-Long-term memory (app/context/memory): the wikipedia_agent is the only agent that talks
-to Memory Bank. It answers questions about the memory (``memory_reply``) and passes
-remembered preferences on to the summarizer (``user_context``).
+Long-term memory (app/context/memory) and saved documents (app/context/artifacts): the
+wikipedia_agent is the only agent with these tools. It answers requests about them
+(``storage_reply``) and passes remembered preferences on to the summarizer
+(``user_context``). ``save_report`` asks for the new PDF to be saved once it exists.
 """
 
 import asyncio
 import re
 from typing import Any
 
+import structlog
 from google.adk import Context, Event, Workflow
 from google.adk.workflow import node
 from google.genai import types
@@ -47,6 +51,11 @@ from app.agent_repo.translator_agent import LANGUAGES, translator_agents
 from app.agent_repo.wiki_report_team.pdf_report import build_report_pdf
 from app.agent_repo.wikipedia_agent import wikipedia_agent
 from app.agent_repo.wikipedia_agent.tools import fetch_wikipedia_article as _fetch_article
+from app.context.artifacts.artifact_storage_service import (
+    SAVED_PREFIX,
+    download_url,
+    strip_accents,
+)
 from app.context.memory.memory_tools import MEMORY_TOOLS
 from app.context.state import (
     STEP_DONE,
@@ -57,6 +66,8 @@ from app.context.state import (
     start_task,
     update_step,
 )
+
+logger = structlog.get_logger(__name__)
 
 WORKFLOW_NAME = "wiki_report_agent"  # = registry id (artifact download uses it)
 
@@ -78,7 +89,8 @@ INTRO_MESSAGE = (
     "Hi! 📚 I'm the **Wiki Report** agent team. Ask me about any topic, e.g. "
     "*\"Why is the sky blue?\"* or *\"Tell me about the Matterhorn\"*. I'll find the "
     "matching Wikipedia article, summarize it, translate the summary into "
-    "🇩🇪 German, 🇫🇷 French and 🇮🇹 Italian and give you everything as a PDF."
+    "🇩🇪 German, 🇫🇷 French and 🇮🇹 Italian and give you everything as a PDF. "
+    "Say *\"Save this report\"* to keep it and *\"Load my Matterhorn report\"* to get it back."
 )
 MEMORY_HINT = (
     "\n\n🧠 Say *\"Remember this session\"* to save our chat, and ask *\"What do you "
@@ -93,7 +105,7 @@ def _text_of(node_input: Any) -> str:
 
 
 def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:60] or "report"
+    return re.sub(r"[^a-z0-9]+", "_", strip_accents(text).lower()).strip("_")[:60] or "report"
 
 
 # ── Function nodes ────────────────────────────────────────────────────────
@@ -119,11 +131,17 @@ async def create_pdf_report(ctx: Context, node_input: dict) -> dict:
         sections=sections,
     )
     filename = f"wiki_report_{_slug(node_input['title'])}.pdf"
-    version = await ctx.save_artifact(
-        filename,
-        types.Part(inline_data=types.Blob(mime_type="application/pdf", data=pdf_bytes)),
-    )
-    return {"filename": filename, "version": version, "size_bytes": len(pdf_bytes)}
+    part = types.Part(inline_data=types.Blob(mime_type="application/pdf", data=pdf_bytes))
+    version = await ctx.save_artifact(filename, part)
+    result = {"filename": filename, "version": version, "size_bytes": len(pdf_bytes)}
+    if node_input["save"]:
+        try:
+            await ctx.save_artifact(SAVED_PREFIX + filename, part)
+            result["saved"] = True
+        except Exception as exc:  # the report itself exists, so do not fail the workflow
+            logger.warning("Saving the report failed", filename=filename, exc_info=True)
+            result |= {"saved": False, "save_error": str(exc)}
+    return result
 
 
 @node(name="summary_critic_agent")
@@ -200,18 +218,18 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     steps = 5 if review else 4
     selection: dict = await ctx.run_node(wikipedia_agent, question)
 
-    # The flag decides, because the model sometimes fills memory_reply for a greeting, too.
-    memory_reply = selection.get("memory_reply") if selection.get("is_memory_request") else None
+    # The flag decides, because the model sometimes fills storage_reply for a greeting, too.
+    storage_reply = selection.get("storage_reply") if selection.get("is_storage_request") else None
 
     if not selection.get("is_topic_request"):
-        if memory_reply:
-            yield Event(message=f"🧠 {memory_reply}", output={"status": "memory"})
+        if storage_reply:
+            yield Event(message=storage_reply, output={"status": "storage"})
         else:
             intro = INTRO_MESSAGE + (MEMORY_HINT if MEMORY_TOOLS else "")
             yield Event(message=intro, output={"status": "intro"})
         return
-    if memory_reply:
-        yield Event(message=f"🧠 {memory_reply}")
+    if storage_reply:
+        yield Event(message=storage_reply)
 
     # Small talk does not start a task; every topic request is tracked in the state.
     start_task(ctx.state, "wiki_report", TASK_STEPS, task_input=question)
@@ -327,11 +345,18 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
             "url": article["url"],
             "question": question,
             "translations": translations,
+            "save": bool(selection.get("save_report")),
         },
     )
-    download_url = (
-        f"/api/v1/artifacts/download?agent_id={WORKFLOW_NAME}&filename={pdf['filename']}"
-    )
+    if pdf.get("saved"):
+        storage_note = "💾 The PDF is **saved**: you can load it in later sessions."
+    elif "saved" in pdf:
+        storage_note = f"⚠️ The PDF could not be saved permanently ({pdf['save_error']})."
+    else:
+        storage_note = (
+            "💾 To keep it for later sessions, say *\"Save this report\"* or click 💾 in the "
+            "**Artifacts** panel."
+        )
     languages = " · ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
     update_step(ctx.state, "create_pdf", STEP_DONE, pdf["filename"])
     finish_task(ctx.state, "completed", f"PDF {pdf['filename']}")
@@ -347,7 +372,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
             f"**Topic:** [{article['title']}]({article['url']})  \n"
             f"{quality}"
             f"**Languages:** {languages}\n\n"
-            f"**[⬇️ Download PDF – {pdf['filename']}]({download_url})**\n\n"
+            f"**[⬇️ Download PDF – {pdf['filename']}]({download_url(WORKFLOW_NAME, pdf['filename'])})**\n\n"
+            f"{storage_note}\n\n"
             "The PDF is also listed in the **Artifacts** panel. Expand the steps above to see "
             "what each agent of the team produced."
         ),

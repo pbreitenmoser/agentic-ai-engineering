@@ -28,6 +28,7 @@ const panelMemory     = document.getElementById("panel-memory");
 const panelRag        = document.getElementById("panel-rag");
 const ragTabBtn       = document.getElementById("rag-tab-btn");
 const artifactListEl  = document.getElementById("artifact-list");
+const savedArtifactListEl = document.getElementById("saved-artifact-list");
 const memoryListEl    = document.getElementById("memory-list");
 const memoryDeleteAllBtn = document.getElementById("memory-delete-all");
 const ragFileListEl   = document.getElementById("rag-file-list");
@@ -158,30 +159,94 @@ async function loadArtifacts() {
   try {
     var resp = await fetch("/api/v1/artifacts?agent_id=" + encodeURIComponent(selectedAgentId));
     var data = await resp.json();
-    renderArtifactList(data.artifacts || []);
+    renderArtifacts(data.artifacts || [], data.saved || [], data.error);
   } catch (e) {
     console.error("Failed to load artifacts:", e);
-    renderArtifactList([]);
+    renderArtifacts([], [], e.message);
   }
 }
 
-function renderArtifactList(artifacts) {
+function renderArtifacts(sessionFiles, savedFiles, error) {
   artifactListEl.innerHTML = "";
-  if (artifacts.length === 0) {
-    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts yet.</p>';
+  savedArtifactListEl.innerHTML = "";
+  if (error) {
+    artifactListEl.innerHTML = '<p class="artifact-empty">Could not load artifacts: ' + escapeHtml(error) + '</p>';
     return;
   }
-  artifacts.forEach(function (name) {
-    var item = document.createElement("a");
-    item.className = "artifact-item";
-    item.href = "/api/v1/artifacts/download?agent_id=" + encodeURIComponent(selectedAgentId) + "&filename=" + encodeURIComponent(name);
-    item.download = name;
-    item.innerHTML =
-      '<span class="artifact-icon">' + artifactIcon(name) + '</span>' +
-      '<span class="artifact-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-      '<span class="artifact-download">⬇</span>';
-    artifactListEl.appendChild(item);
+  if (sessionFiles.length === 0) {
+    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts in this session yet.</p>';
+  }
+  if (savedFiles.length === 0) {
+    savedArtifactListEl.innerHTML = '<p class="artifact-empty">Nothing saved yet.</p>';
+  }
+  sessionFiles.forEach(function (name) {
+    var row = document.createElement("div");
+    row.className = "artifact-row";
+    row.appendChild(artifactLink(name, false));
+    var saveBtn = document.createElement("button");
+    saveBtn.className = "artifact-save";
+    saveBtn.title = "Save permanently";
+    saveBtn.setAttribute("aria-label", "Save " + name + " permanently");
+    saveBtn.textContent = "\uD83D\uDCBE";
+    saveBtn.addEventListener("click", function () { saveArtifact(name, saveBtn); });
+    row.appendChild(saveBtn);
+    artifactListEl.appendChild(row);
   });
+  savedFiles.forEach(function (f) {
+    var row = document.createElement("div");
+    row.className = "artifact-row";
+    row.appendChild(artifactLink(f.filename, true, f.created_at));
+    var deleteBtn = document.createElement("button");
+    deleteBtn.className = "artifact-delete";
+    deleteBtn.title = "Delete this saved file";
+    deleteBtn.setAttribute("aria-label", "Delete saved file " + f.filename);
+    deleteBtn.textContent = "\u2715";
+    deleteBtn.addEventListener("click", function () { deleteSavedArtifact(f.filename, deleteBtn); });
+    row.appendChild(deleteBtn);
+    savedArtifactListEl.appendChild(row);
+  });
+}
+
+async function saveArtifact(name, button) {
+  button.disabled = true;
+  try {
+    var query = new URLSearchParams({ agent_id: selectedAgentId, filename: name });
+    var resp = await fetch("/api/v1/artifacts/save?" + query, { method: "POST" });
+    var data = await resp.json();
+    if (data.status !== "ok") alert("Save failed: " + (data.message || "Unknown error"));
+  } catch (e) {
+    console.error("Failed to save artifact:", e);
+    alert("Save failed: " + e.message);
+  }
+  loadArtifacts();
+}
+
+async function deleteSavedArtifact(name, button) {
+  if (!confirm("Delete this saved file and all its versions?\n\n" + name)) return;
+  button.disabled = true;
+  try {
+    var query = new URLSearchParams({ agent_id: selectedAgentId, filename: name });
+    var resp = await fetch("/api/v1/artifacts/saved?" + query, { method: "DELETE" });
+    var data = await resp.json();
+    if (data.status !== "ok") alert("Delete failed: " + (data.message || "Unknown error"));
+  } catch (e) {
+    console.error("Failed to delete saved file:", e);
+    alert("Delete failed: " + e.message);
+  }
+  loadArtifacts();
+}
+
+function artifactLink(name, saved, createdAt) {
+  var item = document.createElement("a");
+  item.className = "artifact-item";
+  item.href = "/api/v1/artifacts/download?agent_id=" + encodeURIComponent(selectedAgentId) + "&filename=" + encodeURIComponent(name) + (saved ? "&saved=true" : "");
+  item.download = name;
+  var timeHtml = createdAt ? '<span class="artifact-time">' + escapeHtml(formatTimestamp(createdAt)) + '</span>' : '';
+  item.innerHTML =
+    '<span class="artifact-icon">' + artifactIcon(name) + '</span>' +
+    '<span class="artifact-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + timeHtml + '</span>' +
+    '<span class="artifact-download">⬇</span>';
+  return item;
 }
 
 function artifactIcon(filename) {

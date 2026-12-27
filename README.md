@@ -258,6 +258,21 @@ The service is in `app/context/memory/memory_bank_service.py`, the tools in
 `tools` and `"has_memory": bool(MEMORY_TOOLS)` to its registry entry. Memory Bank needs
 `GOOGLE_GENAI_USE_ENTERPRISE=TRUE`; without it the agents run without memory.
 
+### Saved documents (Cloud Storage)
+Every generated PDF is stored in the bucket `GOOGLE_CLOUD_STORAGE_BUCKET`, but it belongs to the chat
+session. To find it again in a later session, save it. The **Wiki Report** agent understands:
+
+- **Save:** *"Save this report"* after a run, *"Write a report about Bern and save it"*, or *"Save the
+  summary as Markdown"*.
+- **Load:** *"Load my Matterhorn report"* returns the download link, *"Which documents did I save?"* lists
+  them, and you can ask questions about the content of a saved document.
+- **Artifacts panel:** **This session** lists the files of the current session (💾 saves one), **Saved in
+  Cloud Storage** lists the saved files (✕ deletes one with all its versions).
+
+Saving a file under the same name adds a new version; the app shows the latest one. The service is in
+`app/context/artifacts/artifact_storage_service.py`, the tools for `.md` and `.pdf` files are in
+`app/context/artifacts/artifact_tools.py`. To use them in another agent, add `*ARTIFACT_TOOLS` to its `tools`.
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code

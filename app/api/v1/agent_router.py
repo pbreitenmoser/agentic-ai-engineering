@@ -1,6 +1,7 @@
 """Agent listing API – v1."""
 
 import base64
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 from app.agent_repo import list_agents
 from app import config
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
+from app.context.artifacts.artifact_storage_service import SAVED_PREFIX
 from app.context.memory.memory_bank_handler import memory_bank_handler
 from app.context.rag.rag_engine_handler import rag_engine_handler
 from app.handlers.session_handler import session_handler
@@ -24,35 +26,75 @@ async def get_agents() -> dict:
 
 @agent_router.get("/artifacts")
 async def get_artifacts(agent_id: str = Query(..., description="Agent ID")) -> dict:
-    """Return all artifact filenames for the given agent's current session."""
-    app_name = f"{agent_id}_app"
+    """Return the files of the agent's current session and the permanently saved files."""
+    scope = {"app_name": f"{agent_id}_app", "user_id": config.USER_ID}
+    session_id = session_handler._agent_session_mapping.get(agent_id)
+    service = artifact_service_handler.service
+    try:
+        session_files = (
+            await service.list_session_files(**scope, session_id=session_id) if session_id else []
+        )
+        return {
+            "artifacts": [f["filename"] for f in session_files],
+            "saved": await service.list_saved_files(**scope),
+        }
+    except Exception as e:
+        return {"artifacts": [], "saved": [], "error": str(e)}
+
+
+@agent_router.post("/artifacts/save")
+async def save_artifact(
+    agent_id: str = Query(..., description="Agent ID"),
+    filename: str = Query(..., description="Filename in the current session"),
+) -> dict:
+    """Save a file of the agent's current session permanently."""
     session_id = session_handler._agent_session_mapping.get(agent_id)
     if not session_id:
-        return {"artifacts": []}
-    keys = await artifact_service_handler.service.list_artifact_keys(
-        app_name=app_name,
-        user_id=config.USER_ID,
-        session_id=session_id,
-    )
-    return {"artifacts": keys}
+        return {"status": "error", "message": "No session found"}
+    try:
+        version = await artifact_service_handler.service.save_session_file(
+            app_name=f"{agent_id}_app",
+            user_id=config.USER_ID,
+            session_id=session_id,
+            filename=filename,
+        )
+        return {"status": "ok", "version": version}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+@agent_router.delete("/artifacts/saved")
+async def delete_saved_artifact(
+    agent_id: str = Query(..., description="Agent ID"),
+    filename: str = Query(..., description="Filename of the saved file"),
+) -> dict:
+    """Delete a permanently saved file with all its versions."""
+    try:
+        await artifact_service_handler.service.delete_saved_file(
+            app_name=f"{agent_id}_app", user_id=config.USER_ID, filename=filename
+        )
+        return {"status": "ok"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
 
 
 @agent_router.get("/artifacts/download")
 async def download_artifact(
     agent_id: str = Query(..., description="Agent ID"),
     filename: str = Query(..., description="Artifact filename"),
+    saved: bool = Query(False, description="Load from the saved files instead of the session"),
 ) -> Response:
     """Download a single artifact by filename."""
     app_name = f"{agent_id}_app"
     session_id = session_handler._agent_session_mapping.get(agent_id)
-    if not session_id:
+    if not session_id and not saved:
         return Response(content="No session found", status_code=404)
 
     part = await artifact_service_handler.service.load_artifact(
         app_name=app_name,
         user_id=config.USER_ID,
         session_id=session_id,
-        filename=filename,
+        filename=SAVED_PREFIX + filename if saved else filename,
     )
     if part is None:
         return Response(content="Artifact not found", status_code=404)
@@ -69,7 +111,7 @@ async def download_artifact(
     return Response(
         content=data,
         media_type=mime,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"},
     )
 
 
