@@ -289,8 +289,6 @@ are indexed by RAG Engine.
 3. Switch to the **Document Q&A** agent, open the **RAG Docs** panel and import `gs://<BUCKET_NAME>/rag/report.pdf`.
 4. Ask a question about it.
 
-For ease of testing, a PDF document about the Matterhorn can be found at `resources/report.pdf
-
 The agent is also a member of the **Wiki Report** team. If there are documents, the team searches them for
 every report and adds relevant facts as a section "From your documents". Questions such as *"What do my
 documents say about glaciers?"* are answered directly. If the Summary Critic is configured, it receives these
