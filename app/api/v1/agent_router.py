@@ -76,28 +76,61 @@ async def download_artifact(
 @agent_router.get("/memories")
 async def get_memories(
     agent_id: str = Query(..., description="Agent ID"),
-    query: str = Query("*", description="Search query for memory facts"),
+    query: str = Query("", description="Search query; empty lists all memory facts"),
 ) -> dict:
     """Return memory facts for the given agent's user scope."""
     app_name = f"{agent_id}_app"
     if memory_bank_handler.service is None:
         return {"memories": [], "error": "Memory bank not available"}
     try:
-        result = await memory_bank_handler.service.search_memory(
-            app_name=app_name,
-            user_id=config.USER_ID,
-            query=query,
-        )
+        service = memory_bank_handler.service
+        scope = {"app_name": app_name, "user_id": config.USER_ID}
+        if query:
+            memories = (await service.search_memory(**scope, query=query)).memories
+        else:
+            memories = await service.list_memories(**scope)
         facts = [
             {
+                "id": entry.id,
                 "text": entry.content.parts[0].text if entry.content and entry.content.parts else "",
                 "timestamp": entry.timestamp or "",
             }
-            for entry in (result.memories or [])
+            for entry in memories
         ]
         return {"memories": facts}
     except Exception as e:
         return {"memories": [], "error": str(e)}
+
+
+@agent_router.delete("/memories")
+async def delete_memory(
+    agent_id: str = Query(..., description="Agent ID"),
+    memory_id: str = Query(..., description="ID of the memory fact"),
+) -> dict:
+    """Delete one memory fact of the given agent's user scope."""
+    if memory_bank_handler.service is None:
+        return {"status": "error", "message": "Memory bank not available"}
+    try:
+        await memory_bank_handler.service.delete_memory(
+            app_name=f"{agent_id}_app", user_id=config.USER_ID, memory_id=memory_id
+        )
+        return {"status": "ok", "deleted": 1}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+@agent_router.delete("/memories/all")
+async def delete_all_memories(agent_id: str = Query(..., description="Agent ID")) -> dict:
+    """Delete all memory facts of the given agent's user scope."""
+    if memory_bank_handler.service is None:
+        return {"status": "error", "message": "Memory bank not available"}
+    try:
+        deleted = await memory_bank_handler.service.delete_all_memories(
+            app_name=f"{agent_id}_app", user_id=config.USER_ID
+        )
+        return {"status": "ok", "deleted": deleted}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
 
 
 # ── RAG corpus management ───────────────────────────────────────────────

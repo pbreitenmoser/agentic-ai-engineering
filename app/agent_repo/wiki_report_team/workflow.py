@@ -4,6 +4,7 @@
          │
     wiki_report_orchestrator  (dynamic parent node: decides at runtime what to run)
          ├─ 1. wikipedia_agent            find the best article   (new LlmAgent + tool)
+         │      ├─ memory tools: load memories / memorize the session (Memory Bank)
          │      └─ no topic / no article → answer directly and stop
          ├─ 2. fetch_wikipedia_article    article plain text      (function node)
          ├─ 3. summarizer_agent           summary (+ MeteoSwiss weather for Swiss places)
@@ -22,6 +23,10 @@ calls, outputs) appear in the session with their own author and node path.
 Session state (app/context/state): the orchestrator tracks its steps in
 ``task_progress`` (finished runs in ``task_history``) and accumulates the final
 summary of every report in ``summaries``.
+
+Long-term memory (app/context/memory): the wikipedia_agent is the only agent that talks
+to Memory Bank. It answers questions about the memory (``memory_reply``) and passes
+remembered preferences on to the summarizer (``user_context``).
 """
 
 import asyncio
@@ -42,6 +47,7 @@ from app.agent_repo.translator_agent import LANGUAGES, translator_agents
 from app.agent_repo.wiki_report_team.pdf_report import build_report_pdf
 from app.agent_repo.wikipedia_agent import wikipedia_agent
 from app.agent_repo.wikipedia_agent.tools import fetch_wikipedia_article as _fetch_article
+from app.context.memory.memory_tools import MEMORY_TOOLS
 from app.context.state import (
     STEP_DONE,
     STEP_IN_PROGRESS,
@@ -73,6 +79,10 @@ INTRO_MESSAGE = (
     "*\"Why is the sky blue?\"* or *\"Tell me about the Matterhorn\"*. I'll find the "
     "matching Wikipedia article, summarize it, translate the summary into "
     "🇩🇪 German, 🇫🇷 French and 🇮🇹 Italian and give you everything as a PDF."
+)
+MEMORY_HINT = (
+    "\n\n🧠 Say *\"Remember this session\"* to save our chat, and ask *\"What do you "
+    "remember?\"* in a later session."
 )
 
 
@@ -142,7 +152,21 @@ async def critique_summary(ctx: Context, node_input: dict):
     yield Event(message=critique.pop("markdown"), output=critique)
 
 
-def _revision_prompt(question: str, summary: str, critique: dict, article_block: str) -> str:
+def _user_context_block(user_context: str | None) -> str:
+    """Prompt section with remembered facts about the user (empty if there are none)."""
+    if not user_context:
+        return ""
+    return (
+        "Remembered from earlier sessions with this user. Preferences about length, format "
+        "or focus take precedence over your default summary format and over the request for "
+        "a complete overview. Take all facts from the article, and do not mention these "
+        f"notes in the summary:\n{user_context}\n\n"
+    )
+
+
+def _revision_prompt(
+    question: str, summary: str, critique: dict, article_block: str, user_context: str = ""
+) -> str:
     feedback = [
         f"- [{issue['severity']}] {issue['criterion']}: {issue['description']}"
         + (f' (affected passage: "{issue["quote"]}")' if issue.get("quote") else "")
@@ -156,6 +180,7 @@ def _revision_prompt(question: str, summary: str, critique: dict, article_block:
         "sentence and no remarks about the revision), because it is translated and put into "
         "a PDF as-is.\n\n"
         "Editor feedback:\n" + "\n".join(feedback) + "\n\n"
+        f"{user_context}"
         f"Your previous summary:\n{summary}\n\n"
         f"{article_block}"
     )
@@ -175,9 +200,18 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     steps = 5 if review else 4
     selection: dict = await ctx.run_node(wikipedia_agent, question)
 
+    # The flag decides, because the model sometimes fills memory_reply for a greeting, too.
+    memory_reply = selection.get("memory_reply") if selection.get("is_memory_request") else None
+
     if not selection.get("is_topic_request"):
-        yield Event(message=INTRO_MESSAGE, output={"status": "intro"})
+        if memory_reply:
+            yield Event(message=f"🧠 {memory_reply}", output={"status": "memory"})
+        else:
+            intro = INTRO_MESSAGE + (MEMORY_HINT if MEMORY_TOOLS else "")
+            yield Event(message=intro, output={"status": "intro"})
         return
+    if memory_reply:
+        yield Event(message=f"🧠 {memory_reply}")
 
     # Small talk does not start a task; every topic request is tracked in the state.
     start_task(ctx.state, "wiki_report", TASK_STEPS, task_input=question)
@@ -222,6 +256,7 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         f"[File: Wikipedia – {article['title']} ({article['url']}){truncation_note}]\n"
         f"{article['text']}"
     )
+    user_context = _user_context_block(selection.get("user_context"))
     summary: str = await ctx.run_node(
         summarizer_agent,
         f'The user asked: "{question}"\n\n'
@@ -229,7 +264,7 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         "and make sure the summary answers the question. Write the summary in English and "
         "start directly with the summary itself (no introductory sentence such as "
         "'Here is a summary'), because it is translated and put into a PDF as-is.\n\n"
-        f"{article_block}",
+        f"{user_context}{article_block}",
     )
 
     # 3. Quality check by the external Summary Critic (A2A), with up to MAX_REVISIONS revisions
@@ -248,7 +283,8 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
             update_step(ctx.state, "review", STEP_IN_PROGRESS, f"revision {revision}")
             yield Event(message=f"✏️ Revising the summary based on the critique (revision {revision}) …")
             summary = await ctx.run_node(
-                summarizer_agent, _revision_prompt(question, summary, critique, article_block)
+                summarizer_agent,
+                _revision_prompt(question, summary, critique, article_block, user_context),
             )
             critique = await ctx.run_node(critique_summary, {**review_input, "summary": summary})
         update_step(

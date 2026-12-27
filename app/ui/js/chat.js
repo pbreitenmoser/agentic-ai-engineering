@@ -29,6 +29,7 @@ const panelRag        = document.getElementById("panel-rag");
 const ragTabBtn       = document.getElementById("rag-tab-btn");
 const artifactListEl  = document.getElementById("artifact-list");
 const memoryListEl    = document.getElementById("memory-list");
+const memoryDeleteAllBtn = document.getElementById("memory-delete-all");
 const ragFileListEl   = document.getElementById("rag-file-list");
 const ragGcsInput     = document.getElementById("rag-gcs-input");
 
@@ -197,15 +198,20 @@ async function loadMemories() {
   try {
     var resp = await fetch("/api/v1/memories?agent_id=" + encodeURIComponent(selectedAgentId));
     var data = await resp.json();
-    renderMemoryList(data.memories || []);
+    renderMemoryList(data.memories || [], data.error);
   } catch (e) {
     console.error("Failed to load memories:", e);
-    renderMemoryList([]);
+    renderMemoryList([], e.message);
   }
 }
 
-function renderMemoryList(memories) {
+function renderMemoryList(memories, error) {
   memoryListEl.innerHTML = "";
+  memoryDeleteAllBtn.style.display = memories.length ? "" : "none";
+  if (error) {
+    memoryListEl.innerHTML = '<p class="memory-empty">Could not load memories: ' + escapeHtml(error) + '</p>';
+    return;
+  }
   if (memories.length === 0) {
     memoryListEl.innerHTML = '<p class="memory-empty">No memory facts yet.</p>';
     return;
@@ -219,9 +225,37 @@ function renderMemoryList(memories) {
       '<div class="memory-content">' +
         '<div class="memory-fact">' + escapeHtml(m.text) + '</div>' +
         timeHtml +
-      '</div>';
+      '</div>' +
+      '<button class="memory-delete" title="Delete this memory" aria-label="Delete this memory">&#10005;</button>';
+    item.querySelector(".memory-delete").addEventListener("click", function () {
+      if (confirm("Delete this memory permanently?\n\n" + m.text)) {
+        requestMemoryDelete("/api/v1/memories", { memory_id: m.id });
+      }
+    });
     memoryListEl.appendChild(item);
   });
+}
+
+function deleteAllMemories() {
+  if (confirm("Delete ALL memories of this agent permanently? This cannot be undone.")) {
+    requestMemoryDelete("/api/v1/memories/all", {});
+  }
+}
+
+async function requestMemoryDelete(path, params) {
+  var buttons = document.querySelectorAll("#panel-memory button");
+  buttons.forEach(function (b) { b.disabled = true; });
+  try {
+    var query = new URLSearchParams(Object.assign({ agent_id: selectedAgentId }, params));
+    var resp = await fetch(path + "?" + query, { method: "DELETE" });
+    var data = await resp.json();
+    if (data.status !== "ok") alert("Delete failed: " + (data.message || "Unknown error"));
+  } catch (e) {
+    console.error("Failed to delete memory:", e);
+    alert("Delete failed: " + e.message);
+  }
+  buttons.forEach(function (b) { b.disabled = false; });
+  loadMemories();
 }
 
 function formatTimestamp(iso) {

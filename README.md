@@ -241,6 +241,23 @@ To run the project, follow these steps:
   the session state. It is off by default: set `SESSION_LOG_ENABLED=TRUE` in `.env` to turn it on
   (further `SESSION_LOG_*` options in `.env.example`).
 
+### Long-term memory (Memory Bank)
+The **Wiki Report** agent can remember a session and use it in later ones. Memories are facts that
+Memory Bank extracts
+from the chat. They are stored per agent and user, also when `SESSION_BACKEND=IN_MEMORY`.
+
+- **Memorize:** tell the agent *"I prefer short summaries. Remember this session."* It calls the
+  `memorize_session` tool. Nothing is saved unless you ask for it.
+- **Load:** click *New session* and ask *"What do you remember about me?"* (`load_memory`), or just ask
+  for a report: matching memories are added automatically (`preload_memory`) and shape the summary.
+- **Show:** the **Memory** panel in the sidebar lists the stored facts.
+- **Delete:** in the same panel, use ✕ next to a fact or **Delete all**. This is permanent.
+
+The service is in `app/context/memory/memory_bank_service.py`, the tools in
+`app/context/memory/memory_tools.py`. To give another agent a memory, add `*MEMORY_TOOLS` to its
+`tools` and `"has_memory": bool(MEMORY_TOOLS)` to its registry entry. Memory Bank needs
+`GOOGLE_GENAI_USE_ENTERPRISE=TRUE`; without it the agents run without memory.
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code

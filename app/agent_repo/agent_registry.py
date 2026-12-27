@@ -13,6 +13,7 @@ from app.agent_repo.summarizer_agent import summarizer_agent
 from app.agent_repo.summary_critic_agent import summary_critic_agent
 from app.agent_repo.translator_agent import LANGUAGES
 from app.agent_repo.wiki_report_team import wiki_report_workflow
+from app.context.memory.memory_tools import MEMORY_TOOLS
 
 
 AGENT_REGISTRY: dict[str, dict] = {
@@ -37,6 +38,7 @@ AGENT_REGISTRY: dict[str, dict] = {
         "description": "Agent team: Wikipedia article → summary → DE/FR/IT translations → PDF.",
         "icon": "📚",
         "has_artifacts": True,
+        "has_memory": bool(MEMORY_TOOLS),
         # Display names of the team's agents (event authors) for the chat UI.
         "members": {
             "wikipedia_agent": {"label": "Wikipedia Researcher", "icon": "🔎"},
