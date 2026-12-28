@@ -1,0 +1,31 @@
+{
+  "criteria": {
+    "hallucinations_v1": {
+      "threshold": 0.8,
+      "judge_model_options": {
+        "judge_model": "gemini-3.5-flash"
+      }
+    },
+    "rubric_based_final_response_quality_v1": {
+      "threshold": 1.0,
+      "judge_model_options": {
+        "judge_model": "gemini-3.5-flash",
+        "num_samples": 3
+      },
+      "rubrics": [
+        {
+          "rubric_id": "answers_question",
+          "rubric_content": {
+            "text_property": "The response answers the user's question, or states clearly that the article does not contain the answer."
+          }
+        },
+        {
+          "rubric_id": "no_preamble",
+          "rubric_content": {
+            "text_property": "The response starts directly with the summary (a heading is fine), without an introductory sentence such as 'Here is a summary'."
+          }
+        }
+      ]
+    }
+  }
+}

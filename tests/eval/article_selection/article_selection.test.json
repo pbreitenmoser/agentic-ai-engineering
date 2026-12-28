@@ -1,0 +1,150 @@
+{
+  "eval_set_id": "article_selection",
+  "description": "Does the agent recognize a report request and pick the right article?",
+  "eval_cases": [
+    {
+      "eval_id": "direct_topic",
+      "conversation": [
+        {
+          "invocation_id": "direct_topic",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Tell me about the Matterhorn"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"is_topic_request\": true, \"found\": true, \"title\": \"Matterhorn\"}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "question_without_topic_name",
+      "conversation": [
+        {
+          "invocation_id": "question_without_topic_name",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Why is the sky blue?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"is_topic_request\": true, \"found\": true, \"title\": [\"Rayleigh scattering\", \"Diffuse sky radiation\"]}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "ambiguous_name",
+      "conversation": [
+        {
+          "invocation_id": "ambiguous_name",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "How hot does it get on Mercury?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"is_topic_request\": true, \"found\": true, \"title\": \"Mercury (planet)\"}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "invented_topic",
+      "conversation": [
+        {
+          "invocation_id": "invented_topic",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Write a report about the Zorblatt-Quimby theorem of 1874"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"is_topic_request\": true, \"found\": false}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "greeting",
+      "conversation": [
+        {
+          "invocation_id": "greeting",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Hello! Please introduce yourself briefly."
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"is_topic_request\": false, \"found\": false}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "document_question",
+      "conversation": [
+        {
+          "invocation_id": "document_question",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "What do my documents say about glaciers?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"is_topic_request\": false, \"is_document_question\": true}"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -295,6 +295,16 @@ documents say about glaciers?"* are answered directly. If the Summary Critic is 
 facts, too. The service is in `app/context/rag/rag_engine_handler.py`, the search tool in
 `app/context/rag/rag_tools.py`.
 
+### Evaluation
+The two critical steps of the **Wiki Report** team, article selection and summary, are evaluated with ADK
+(about 3-4 minutes, calls Gemini):
+
+```bash
+uv run pytest tests/eval --no-cov
+```
+
+See [tests/eval/README.md](tests/eval/README.md) for the criteria and how to add cases.
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code

@@ -1,0 +1,38 @@
+{
+  "eval_set_id": "summary",
+  "description": "Is the summary faithful to the article and usable in the PDF?",
+  "eval_cases": [
+    {
+      "eval_id": "answer_in_article",
+      "conversation": [
+        {
+          "invocation_id": "answer_in_article",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "The user asked: \"Why is the sky blue?\"\n\nSummarize the following Wikipedia article for this user: give a complete overview and make sure the summary answers the question. Write the summary in English and start directly with the summary itself (no introductory sentence such as 'Here is a summary'), because it is translated and put into a PDF as-is.\n\n[File: Wikipedia – Diffuse sky radiation]\nDiffuse sky radiation is sunlight that reaches the ground after being scattered by the atmosphere. Air molecules are much smaller than the wavelength of visible light and scatter short wavelengths far more strongly than long ones; the strength of this Rayleigh scattering is proportional to the inverse fourth power of the wavelength. Blue light at 450 nm is therefore scattered about 4.4 times as strongly as red light at 650 nm, so scattered blue light arrives from every direction of the sky. Violet light is scattered even more, but sunlight contains less of it and the human eye is less sensitive to it. At sunset the light travels a longer way through the air. Most of the blue light is scattered out of the direct beam and the sun looks orange or red. The effect is named after Lord Rayleigh, who described it in 1871."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "answer_missing_in_article",
+      "conversation": [
+        {
+          "invocation_id": "answer_missing_in_article",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "The user asked: \"How much did the Velmar Bridge cost?\"\n\nSummarize the following Wikipedia article for this user: give a complete overview and make sure the summary answers the question. Write the summary in English and start directly with the summary itself (no introductory sentence such as 'Here is a summary'), because it is translated and put into a PDF as-is.\n\n[File: Wikipedia – Velmar Bridge]\nThe Velmar Bridge is a cable-stayed road bridge across the river Osk. It is 1,284 metres long, its main span measures 412 metres and its two pylons are 138 metres high. Construction began in March 1996 and was led by the engineer Ilsa Tornqvist. The bridge opened on 9 September 2001, two years later than planned, after flooding had destroyed a temporary pier in 1998. It carries four traffic lanes and one cycle path and replaced a ferry that had operated since 1887. About 31,000 vehicles used the bridge per day in 2019. The deck was resurfaced in 2015, and the bridge was closed for eleven weeks during that work."
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 * Extract: https://www.mediawiki.org/wiki/Extension:TextExtracts#API
 """
 
+import asyncio
 import re
 
 import httpx
@@ -24,6 +25,18 @@ def _page_url(language: str, title: str) -> str:
     return f"https://{language}.wikipedia.org/wiki/{title.replace(' ', '_')}"
 
 
+async def _get(url: str, params: dict) -> httpx.Response:
+    """GET with up to three retries, because Wikipedia sometimes answers 429 (rate limit) or 5xx."""
+    async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT_S) as client:
+        for delay in (1, 3, 8, None):
+            resp = await client.get(url, params=params)
+            if delay is None or not (resp.status_code == 429 or resp.status_code >= 500):
+                break
+            await asyncio.sleep(delay)
+    resp.raise_for_status()
+    return resp
+
+
 async def search_wikipedia(query: str, language: str = "en") -> dict:
     """Search Wikipedia and return the best matching article candidates.
 
@@ -38,13 +51,10 @@ async def search_wikipedia(query: str, language: str = "en") -> dict:
         A dict with "results": a list of {title, description, excerpt, url}.
     """
     lang = _lang(language)
-    async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT_S) as client:
-        resp = await client.get(
-            f"https://{lang}.wikipedia.org/w/rest.php/v1/search/page",
-            params={"q": query, "limit": 6},
-        )
-        resp.raise_for_status()
-        pages = resp.json().get("pages") or []
+    resp = await _get(
+        f"https://{lang}.wikipedia.org/w/rest.php/v1/search/page", {"q": query, "limit": 6}
+    )
+    pages = resp.json().get("pages") or []
     return {
         "language": lang,
         "results": [
@@ -67,22 +77,20 @@ async def fetch_wikipedia_article(title: str, language: str = "en") -> dict:
         page does not exist.
     """
     lang = _lang(language)
-    async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT_S) as client:
-        resp = await client.get(
-            f"https://{lang}.wikipedia.org/w/api.php",
-            params={
-                "action": "query",
-                "prop": "extracts|info",
-                "inprop": "url",
-                "explaintext": 1,
-                "redirects": 1,
-                "format": "json",
-                "formatversion": 2,
-                "titles": title,
-            },
-        )
-        resp.raise_for_status()
-        pages = resp.json().get("query", {}).get("pages") or [{}]
+    resp = await _get(
+        f"https://{lang}.wikipedia.org/w/api.php",
+        {
+            "action": "query",
+            "prop": "extracts|info",
+            "inprop": "url",
+            "explaintext": 1,
+            "redirects": 1,
+            "format": "json",
+            "formatversion": 2,
+            "titles": title,
+        },
+    )
+    pages = resp.json().get("query", {}).get("pages") or [{}]
     page = pages[0]
     text = (page.get("extract") or "").strip()
     return {
