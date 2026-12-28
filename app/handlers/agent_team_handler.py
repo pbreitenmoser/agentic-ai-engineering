@@ -13,6 +13,7 @@ from app import config
 from app.agent_repo import get_agent
 from app.handlers.agent_team_app import create_agent_app
 from app.handlers.session_handler import SessionHandler
+from app.handlers.session_logger import print_session_log
 from app.context.artifacts.artifact_service_handler import artifact_service_handler
 from app.context.memory.memory_bank_handler import memory_bank_handler
 
@@ -154,7 +155,7 @@ class AgentTeamHandler:
         return Content(parts=parts, role="user")
 
     async def _log_session(self) -> None:
-        """Fetch the current session and log it in a structured way."""
+        """Fetch the current session and log it (structured + readable session log)."""
         try:
             session = await self._session_handler.service.get_session(
                 app_name=f"{self.agent_id}_app",
@@ -173,6 +174,8 @@ class AgentTeamHandler:
                 state=session.state,
                 last_update_time=session.last_update_time,
             )
+            if config.SESSION_LOG_ENABLED:
+                print_session_log(session)
         except Exception:
             logger.warning("Failed to log session state", exc_info=True)
 

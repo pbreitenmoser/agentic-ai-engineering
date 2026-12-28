@@ -221,6 +221,80 @@ The application will be available at **http://localhost:8000**. The chat interfa
 
 When you open the chat, the **greeting agent** welcomes you. It is the default agent: a teaching assistant for this lecture. Ask it for help with setting up and running the project, or for resources to prepare for the upcoming sessions.
 
+### Project implementation
+To run the project, follow these steps:
+1. Setup everything above (default setup as per the base repo instructions)
+2. Go into `a2a_servers/summary_critic` and follow the README.md ("Run with Docker" and Option "With Vertex AI" preferred)
+3. Open the browser at http://localhost:8000/
+4. Switch to the `Wiki Report Agent`
+5. Ask a question (e.g. "Tell me about Brugg, Switzerland")
+
+### Session state and session log
+- **Session state** (`app/context/state`): serializable key-value pairs saved in the ADK session
+  (in memory locally, Agent Platform Sessions on Cloud Run).
+  - *Track task progress:* the Wiki Report workflow keeps its steps in `task_progress`
+    (status per step) and finished runs in `task_history`.
+  - *Accumulate information:* every summary (Summarizer and Wiki Report) is added to `summaries`;
+    `summary_count` and `last_summary` hold the count and the latest one.
+- **Session log** (`app/handlers/session_logger.py`): after each turn the whole session is printed
+  to stdout as a chronological list of user messages, agent responses and tool actions, followed by
+  the session state. It is off by default: set `SESSION_LOG_ENABLED=TRUE` in `.env` to turn it on
+  (further `SESSION_LOG_*` options in `.env.example`).
+
+### Long-term memory (Memory Bank)
+The **Wiki Report** agent can remember a session and use it in later ones. Memories are facts that
+Memory Bank extracts
+from the chat. They are stored per agent and user, also when `SESSION_BACKEND=IN_MEMORY`.
+
+- **Memorize:** tell the agent *"I prefer short summaries. Remember this session."* It calls the
+  `memorize_session` tool. Nothing is saved unless you ask for it.
+- **Load:** click *New session* and ask *"What do you remember about me?"* (`load_memory`), or just ask
+  for a report: matching memories are added automatically (`preload_memory`) and shape the summary.
+- **Show:** the **Memory** panel in the sidebar lists the stored facts.
+- **Delete:** in the same panel, use ✕ next to a fact or **Delete all**. This is permanent.
+
+The service is in `app/context/memory/memory_bank_service.py`, the tools in
+`app/context/memory/memory_tools.py`. To give another agent a memory, add `*MEMORY_TOOLS` to its
+`tools` and `"has_memory": bool(MEMORY_TOOLS)` to its registry entry. Memory Bank needs
+`GOOGLE_GENAI_USE_ENTERPRISE=TRUE`; without it the agents run without memory.
+
+### Saved documents (Cloud Storage)
+Every generated PDF is stored in the bucket `GOOGLE_CLOUD_STORAGE_BUCKET`, but it belongs to the chat
+session. To find it again in a later session, save it. The **Wiki Report** agent understands:
+
+- **Save:** *"Save this report"* after a run, *"Write a report about Bern and save it"*, or *"Save the
+  summary as Markdown"*.
+- **Load:** *"Load my Matterhorn report"* returns the download link, *"Which documents did I save?"* lists
+  them, and you can ask questions about the content of a saved document.
+- **Artifacts panel:** **This session** lists the files of the current session (💾 saves one), **Saved in
+  Cloud Storage** lists the saved files (✕ deletes one with all its versions).
+
+Saving a file under the same name adds a new version; the app shows the latest one. The service is in
+`app/context/artifacts/artifact_storage_service.py`, the tools for `.md` and `.pdf` files are in
+`app/context/artifacts/artifact_tools.py`. To use them in another agent, add `*ARTIFACT_TOOLS` to its `tools`.
+
+### Document Q&A (RAG)
+The **Document Q&A** agent answers questions about your own documents and cites the sources. The documents
+are indexed by RAG Engine.
+
+> **Costs:** the first import creates a RAG corpus, after you confirm it. In `europe-west3`, RAG Engine uses a
+> [Spanner database](https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/rag-engine/understanding-ragmanageddb)
+> that is billed to your project continuously, even without requests. See
+> [RAG Engine billing](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/rag-engine/rag-engine-billing)
+> for the prices and for how to stop it.
+
+1. For documents that are not in English, set `RAG_EMBEDDING_MODEL=text-multilingual-embedding-002` in `.env`
+   **before** the first import. An existing corpus keeps its model.
+2. Upload a document: `gcloud storage cp report.pdf gs://<BUCKET_NAME>/rag/`
+3. Switch to the **Document Q&A** agent, open the **RAG Docs** panel and import `gs://<BUCKET_NAME>/rag/report.pdf`.
+4. Ask a question about it.
+
+The agent is also a member of the **Wiki Report** team. If there are documents, the team searches them for
+every report and adds relevant facts as a section "From your documents". Questions such as *"What do my
+documents say about glaciers?"* are answered directly. If the Summary Critic is configured, it receives these
+facts, too. The service is in `app/context/rag/rag_engine_handler.py`, the search tool in
+`app/context/rag/rag_tools.py`.
+
 ## 7. Working with Claude Code
 
 ### 7.1 Chat with Claude Code

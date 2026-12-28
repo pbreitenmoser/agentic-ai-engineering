@@ -8,6 +8,7 @@ from google.adk.tools.google_search_tool import GoogleSearchTool
 from app import config
 from app.agent_repo.summarizer_agent.meteoswiss_toolset import meteoswiss_toolset
 from app.agent_repo.summarizer_agent.prompt import SUMMARIZER_AGENT_INSTRUCTION
+from app.agent_repo.summarizer_agent.state_callbacks import LAST_RESPONSE, record_summary
 
 
 summarizer_agent = LlmAgent(
@@ -15,6 +16,10 @@ summarizer_agent = LlmAgent(
     model=config.DEFAULT_LLM_MODEL,
     description="Agent that summarizes texts and uploaded documents.",
     instruction=SUMMARIZER_AGENT_INSTRUCTION,
+    # Session state: the final response is stored under LAST_RESPONSE; the callback
+    # accumulates the summaries of the session in ``summaries`` (app/context/state).
+    output_key=LAST_RESPONSE,
+    after_agent_callback=record_summary,
     tools=[
         # Uploaded binary files (e.g. PDFs) are stored as artifacts by the
         # SaveFilesAsArtifactsPlugin; load_artifacts lets the model read them.

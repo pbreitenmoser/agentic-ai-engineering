@@ -8,11 +8,14 @@ To add a new agent:
 
 from google.adk.workflow import BaseNode
 
+from app import config
+from app.agent_repo.document_qa_agent import document_qa_agent
 from app.agent_repo.greeting_agent import greeting_agent
 from app.agent_repo.summarizer_agent import summarizer_agent
 from app.agent_repo.summary_critic_agent import summary_critic_agent
 from app.agent_repo.translator_agent import LANGUAGES
 from app.agent_repo.wiki_report_team import wiki_report_workflow
+from app.context.memory.memory_tools import MEMORY_TOOLS
 
 
 AGENT_REGISTRY: dict[str, dict] = {
@@ -30,16 +33,27 @@ AGENT_REGISTRY: dict[str, dict] = {
         "has_upload": True,
         "has_artifacts": True,
     },
+    # RAG: answers from the documents imported in the "RAG Docs" panel
+    "document_qa_agent": {
+        "agent": document_qa_agent,
+        "label": "Document Q&A",
+        "description": "Answers questions about your own documents, with sources.",
+        "icon": "🗂️",
+        "has_rag": config.USE_ENTERPRISE,
+    },
     # Agent team (dynamic ADK workflow): Wikipedia -> summary -> 3 translations -> PDF
     "wiki_report_agent": {
         "agent": wiki_report_workflow,
         "label": "Wiki Report",
-        "description": "Agent team: Wikipedia article → summary → DE/FR/IT translations → PDF.",
+        "description": "Agent team: Wikipedia article + your documents → summary → DE/FR/IT translations → PDF.",
         "icon": "📚",
         "has_artifacts": True,
+        "has_memory": bool(MEMORY_TOOLS),
+        "has_rag": config.USE_ENTERPRISE,
         # Display names of the team's agents (event authors) for the chat UI.
         "members": {
             "wikipedia_agent": {"label": "Wikipedia Researcher", "icon": "🔎"},
+            "document_qa_agent": {"label": "Document Q&A", "icon": "🗂️"},
             "summarizer_agent": {"label": "Summarizer", "icon": "📝"},
             "summary_critic_agent": {"label": "Summary Critic (A2A)", "icon": "🧐"},
             **{

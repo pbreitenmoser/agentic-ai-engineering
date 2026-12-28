@@ -338,6 +338,62 @@ header .status .dot.connected { background: #22c55e; }
   color: var(--text);
 }
 
+.artifact-heading {
+  margin: 14px 14px 0;
+  padding: 0 14px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.artifact-row {
+  display: flex;
+  align-items: center;
+}
+
+.artifact-row .artifact-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.artifact-save {
+  padding: 6px;
+  border: none;
+  background: none;
+  font-size: 0.95rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.artifact-delete {
+  padding: 6px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.artifact-delete:hover {
+  color: #e74c3c;
+}
+
+.artifact-delete:disabled,
+.artifact-save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.artifact-time {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .artifact-item:hover {
   background: var(--bg);
 }
@@ -421,6 +477,43 @@ header .status .dot.connected { background: #22c55e; }
   margin-top: 2px;
 }
 
+.memory-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 14px 0;
+}
+
+.memory-delete-all {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.memory-item .memory-delete {
+  padding: 2px 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.memory-delete-all:hover,
+.memory-item .memory-delete:hover {
+  color: #e74c3c;
+}
+
+.memory-delete-all:disabled,
+.memory-item .memory-delete:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* ── RAG documents list ──────────────────────────────────── */
 .rag-import-bar {
   display: flex;
@@ -443,12 +536,17 @@ header .status .dot.connected { background: #22c55e; }
   padding: 6px 14px;
   border: none;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--primary);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.rag-import-bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .rag-import-bar button:hover {

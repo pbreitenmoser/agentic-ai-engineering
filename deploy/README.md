@@ -217,7 +217,7 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `DEFAULT_AGENT_ID` | `greeting_agent` | Agent used when a new connection starts |
 | `DEFAULT_LLM_MODEL` | `gemini-3.5-flash` | Gemini model for agent LLM calls |
 | `SESSION_BACKEND` | `VERTEX` | Persistent sessions in Agent Runtime |
-| `RAG_CORPUS` | *(empty)* | RAG corpus resource name; empty means the app reuses the corpus with its display name, or creates one on first use |
+| `RAG_CORPUS` | *(empty)* | RAG corpus resource name; empty means the app reuses the corpus with its display name, or creates one on the first import |
 | `AGENT_ENGINE_ID` | *(empty)* | Agent Runtime resource ID; empty means the app reuses the runtime named `agentic-ai-engineering-memory`, or creates it if none exists |
 | `OTEL_ENABLED` | `true` | Export traces to Cloud Trace |
 | `OTEL_TRACES_SAMPLER_RATIO` | `1.0` | Share of requests that are traced |

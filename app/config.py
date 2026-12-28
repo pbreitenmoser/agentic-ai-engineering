@@ -70,7 +70,7 @@ MEMORY_BANK_LOCATION: str = os.getenv("MEMORY_BANK_LOCATION", GOOGLE_CLOUD_LOCAT
 # Defaults to "IN_MEMORY" locally, "VERTEX" on Cloud Run.
 SESSION_BACKEND: str = os.getenv("SESSION_BACKEND", "VERTEX" if IS_CLOUD_RUN else "IN_MEMORY")
 
-# Agent Platform RAG Engine corpus resource name (auto-created if empty).
+# Agent Platform RAG Engine corpus resource name (created on the first import if empty).
 # Format: projects/{project}/locations/{location}/ragCorpora/{id}
 RAG_CORPUS: str = os.getenv("RAG_CORPUS", "")
 
@@ -86,6 +86,16 @@ METEOSWISS_MCP_URL: str = os.getenv("METEOSWISS_MCP_URL", "")
 SUMMARY_CRITIC_A2A_URL: str = os.getenv("SUMMARY_CRITIC_A2A_URL", "").rstrip("/")
 # Bearer token, if the critic was started with A2A_API_KEY.
 SUMMARY_CRITIC_A2A_API_KEY: str = os.getenv("SUMMARY_CRITIC_A2A_API_KEY", "")
+
+
+# Readable session log (app/handlers/session_logger.py): after every turn the whole
+# session is printed to stdout as a chronological list of user messages, agent
+# responses and tool actions. Off by default; enable with SESSION_LOG_ENABLED=TRUE.
+SESSION_LOG_ENABLED: bool = os.getenv("SESSION_LOG_ENABLED", "FALSE").upper() == "TRUE"
+# Max characters per message / tool call or result / state value (0 = no limit).
+SESSION_LOG_MAX_CHARS: int = int(os.getenv("SESSION_LOG_MAX_CHARS", "1500"))
+SESSION_LOG_TOOL_MAX_CHARS: int = int(os.getenv("SESSION_LOG_TOOL_MAX_CHARS", "300"))
+SESSION_LOG_STATE_MAX_CHARS: int = int(os.getenv("SESSION_LOG_STATE_MAX_CHARS", "600"))
 
 
 # ---------------------------------------------------------------------------

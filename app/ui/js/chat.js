@@ -28,8 +28,11 @@ const panelMemory     = document.getElementById("panel-memory");
 const panelRag        = document.getElementById("panel-rag");
 const ragTabBtn       = document.getElementById("rag-tab-btn");
 const artifactListEl  = document.getElementById("artifact-list");
+const savedArtifactListEl = document.getElementById("saved-artifact-list");
 const memoryListEl    = document.getElementById("memory-list");
+const memoryDeleteAllBtn = document.getElementById("memory-delete-all");
 const ragFileListEl   = document.getElementById("rag-file-list");
+const ragImportBtn    = document.getElementById("rag-import-btn");
 const ragGcsInput     = document.getElementById("rag-gcs-input");
 
 // ── State ───────────────────────────────────────────────────
@@ -157,30 +160,94 @@ async function loadArtifacts() {
   try {
     var resp = await fetch("/api/v1/artifacts?agent_id=" + encodeURIComponent(selectedAgentId));
     var data = await resp.json();
-    renderArtifactList(data.artifacts || []);
+    renderArtifacts(data.artifacts || [], data.saved || [], data.error);
   } catch (e) {
     console.error("Failed to load artifacts:", e);
-    renderArtifactList([]);
+    renderArtifacts([], [], e.message);
   }
 }
 
-function renderArtifactList(artifacts) {
+function renderArtifacts(sessionFiles, savedFiles, error) {
   artifactListEl.innerHTML = "";
-  if (artifacts.length === 0) {
-    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts yet.</p>';
+  savedArtifactListEl.innerHTML = "";
+  if (error) {
+    artifactListEl.innerHTML = '<p class="artifact-empty">Could not load artifacts: ' + escapeHtml(error) + '</p>';
     return;
   }
-  artifacts.forEach(function (name) {
-    var item = document.createElement("a");
-    item.className = "artifact-item";
-    item.href = "/api/v1/artifacts/download?agent_id=" + encodeURIComponent(selectedAgentId) + "&filename=" + encodeURIComponent(name);
-    item.download = name;
-    item.innerHTML =
-      '<span class="artifact-icon">' + artifactIcon(name) + '</span>' +
-      '<span class="artifact-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-      '<span class="artifact-download">⬇</span>';
-    artifactListEl.appendChild(item);
+  if (sessionFiles.length === 0) {
+    artifactListEl.innerHTML = '<p class="artifact-empty">No artifacts in this session yet.</p>';
+  }
+  if (savedFiles.length === 0) {
+    savedArtifactListEl.innerHTML = '<p class="artifact-empty">Nothing saved yet.</p>';
+  }
+  sessionFiles.forEach(function (name) {
+    var row = document.createElement("div");
+    row.className = "artifact-row";
+    row.appendChild(artifactLink(name, false));
+    var saveBtn = document.createElement("button");
+    saveBtn.className = "artifact-save";
+    saveBtn.title = "Save permanently";
+    saveBtn.setAttribute("aria-label", "Save " + name + " permanently");
+    saveBtn.textContent = "\uD83D\uDCBE";
+    saveBtn.addEventListener("click", function () { saveArtifact(name, saveBtn); });
+    row.appendChild(saveBtn);
+    artifactListEl.appendChild(row);
   });
+  savedFiles.forEach(function (f) {
+    var row = document.createElement("div");
+    row.className = "artifact-row";
+    row.appendChild(artifactLink(f.filename, true, f.created_at));
+    var deleteBtn = document.createElement("button");
+    deleteBtn.className = "artifact-delete";
+    deleteBtn.title = "Delete this saved file";
+    deleteBtn.setAttribute("aria-label", "Delete saved file " + f.filename);
+    deleteBtn.textContent = "\u2715";
+    deleteBtn.addEventListener("click", function () { deleteSavedArtifact(f.filename, deleteBtn); });
+    row.appendChild(deleteBtn);
+    savedArtifactListEl.appendChild(row);
+  });
+}
+
+async function saveArtifact(name, button) {
+  button.disabled = true;
+  try {
+    var query = new URLSearchParams({ agent_id: selectedAgentId, filename: name });
+    var resp = await fetch("/api/v1/artifacts/save?" + query, { method: "POST" });
+    var data = await resp.json();
+    if (data.status !== "ok") alert("Save failed: " + (data.message || "Unknown error"));
+  } catch (e) {
+    console.error("Failed to save artifact:", e);
+    alert("Save failed: " + e.message);
+  }
+  loadArtifacts();
+}
+
+async function deleteSavedArtifact(name, button) {
+  if (!confirm("Delete this saved file and all its versions?\n\n" + name)) return;
+  button.disabled = true;
+  try {
+    var query = new URLSearchParams({ agent_id: selectedAgentId, filename: name });
+    var resp = await fetch("/api/v1/artifacts/saved?" + query, { method: "DELETE" });
+    var data = await resp.json();
+    if (data.status !== "ok") alert("Delete failed: " + (data.message || "Unknown error"));
+  } catch (e) {
+    console.error("Failed to delete saved file:", e);
+    alert("Delete failed: " + e.message);
+  }
+  loadArtifacts();
+}
+
+function artifactLink(name, saved, createdAt) {
+  var item = document.createElement("a");
+  item.className = "artifact-item";
+  item.href = "/api/v1/artifacts/download?agent_id=" + encodeURIComponent(selectedAgentId) + "&filename=" + encodeURIComponent(name) + (saved ? "&saved=true" : "");
+  item.download = name;
+  var timeHtml = createdAt ? '<span class="artifact-time">' + escapeHtml(formatTimestamp(createdAt)) + '</span>' : '';
+  item.innerHTML =
+    '<span class="artifact-icon">' + artifactIcon(name) + '</span>' +
+    '<span class="artifact-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + timeHtml + '</span>' +
+    '<span class="artifact-download">⬇</span>';
+  return item;
 }
 
 function artifactIcon(filename) {
@@ -197,15 +264,20 @@ async function loadMemories() {
   try {
     var resp = await fetch("/api/v1/memories?agent_id=" + encodeURIComponent(selectedAgentId));
     var data = await resp.json();
-    renderMemoryList(data.memories || []);
+    renderMemoryList(data.memories || [], data.error);
   } catch (e) {
     console.error("Failed to load memories:", e);
-    renderMemoryList([]);
+    renderMemoryList([], e.message);
   }
 }
 
-function renderMemoryList(memories) {
+function renderMemoryList(memories, error) {
   memoryListEl.innerHTML = "";
+  memoryDeleteAllBtn.style.display = memories.length ? "" : "none";
+  if (error) {
+    memoryListEl.innerHTML = '<p class="memory-empty">Could not load memories: ' + escapeHtml(error) + '</p>';
+    return;
+  }
   if (memories.length === 0) {
     memoryListEl.innerHTML = '<p class="memory-empty">No memory facts yet.</p>';
     return;
@@ -219,9 +291,37 @@ function renderMemoryList(memories) {
       '<div class="memory-content">' +
         '<div class="memory-fact">' + escapeHtml(m.text) + '</div>' +
         timeHtml +
-      '</div>';
+      '</div>' +
+      '<button class="memory-delete" title="Delete this memory" aria-label="Delete this memory">&#10005;</button>';
+    item.querySelector(".memory-delete").addEventListener("click", function () {
+      if (confirm("Delete this memory permanently?\n\n" + m.text)) {
+        requestMemoryDelete("/api/v1/memories", { memory_id: m.id });
+      }
+    });
     memoryListEl.appendChild(item);
   });
+}
+
+function deleteAllMemories() {
+  if (confirm("Delete ALL memories of this agent permanently? This cannot be undone.")) {
+    requestMemoryDelete("/api/v1/memories/all", {});
+  }
+}
+
+async function requestMemoryDelete(path, params) {
+  var buttons = document.querySelectorAll("#panel-memory button");
+  buttons.forEach(function (b) { b.disabled = true; });
+  try {
+    var query = new URLSearchParams(Object.assign({ agent_id: selectedAgentId }, params));
+    var resp = await fetch(path + "?" + query, { method: "DELETE" });
+    var data = await resp.json();
+    if (data.status !== "ok") alert("Delete failed: " + (data.message || "Unknown error"));
+  } catch (e) {
+    console.error("Failed to delete memory:", e);
+    alert("Delete failed: " + e.message);
+  }
+  buttons.forEach(function (b) { b.disabled = false; });
+  loadMemories();
 }
 
 function formatTimestamp(iso) {
@@ -240,10 +340,10 @@ async function loadRagFiles() {
   try {
     var resp = await fetch("/api/v1/rag/files");
     var data = await resp.json();
-    renderRagFileList(data.files || []);
+    renderRagFileList(data.files || [], data.error);
   } catch (e) {
     console.error("Failed to load RAG files:", e);
-    renderRagFileList([]);
+    renderRagFileList([], e.message);
   }
 }
 
@@ -255,8 +355,12 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
-function renderRagFileList(files) {
+function renderRagFileList(files, error) {
   ragFileListEl.innerHTML = "";
+  if (error) {
+    ragFileListEl.innerHTML = '<p class="rag-empty">Could not load documents: ' + escapeHtml(error) + '</p>';
+    return;
+  }
   if (files.length === 0) {
     ragFileListEl.innerHTML = '<p class="rag-empty">No documents yet.</p>';
     return;
@@ -279,13 +383,18 @@ function renderRagFileList(files) {
 async function importRagFile() {
   var uri = ragGcsInput.value.trim();
   if (!uri) return;
+  ragImportBtn.disabled = true;
+  ragImportBtn.textContent = "Importing\u2026";
   try {
-    var resp = await fetch("/api/v1/rag/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gcs_uris: [uri] }),
-    });
-    var data = await resp.json();
+    var data = await postRagImport(uri, false);
+    if (data.status === "confirm_create") {
+      if (!confirm(
+        "This is the first document, so a RAG corpus will be created.\n\n" +
+        "RAG Engine may then run a database in your Google Cloud project that is billed " +
+        "continuously, even when you don't use it. Continue?"
+      )) return;
+      data = await postRagImport(uri, true);
+    }
     if (data.status === "ok") {
       ragGcsInput.value = "";
       loadRagFiles();
@@ -295,7 +404,19 @@ async function importRagFile() {
   } catch (e) {
     console.error("Failed to import RAG file:", e);
     alert("Import failed: " + e.message);
+  } finally {
+    ragImportBtn.disabled = false;
+    ragImportBtn.textContent = "Import";
   }
+}
+
+async function postRagImport(uri, createCorpus) {
+  var resp = await fetch("/api/v1/rag/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gcs_uris: [uri], create_corpus: createCorpus }),
+  });
+  return resp.json();
 }
 
 async function deleteRagFile(fileName) {

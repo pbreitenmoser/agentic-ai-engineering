@@ -62,19 +62,9 @@ The agent is built with the [A2A Python SDK](https://github.com/a2aproject/a2a-p
 | `PORT` | `7860` | Listen port (Cloud Run sets `8080`) |
 | `PUBLIC_URL` | taken from the request | Base URL written into the agent card. Only needed if the host or proxy headers are wrong. |
 
-## Run locally
-
-Run it from the repository root, with the main project's environment and its `.env` (Vertex AI):
-
+## Env setup
 ```bash
-PORT=8090 A2A_API_KEY=dev-key uv run --env-file .env python -m a2a_servers.summary_critic.server
-curl -s localhost:8090/.well-known/agent-card.json
-```
-
-Then start the main app with the critic configured, in `.env` or the environment:
-
-```bash
-SUMMARY_CRITIC_A2A_URL=http://localhost:8090
+SUMMARY_CRITIC_A2A_URL=http://localhost:7860
 SUMMARY_CRITIC_A2A_API_KEY=dev-key
 ```
 
@@ -83,16 +73,16 @@ SUMMARY_CRITIC_A2A_API_KEY=dev-key
 ```bash
 docker build -t summary-critic a2a_servers/summary_critic
 
-# With a Gemini API key:
-docker run --rm -p 7860:7860 \
-  -e GOOGLE_API_KEY="$GOOGLE_API_KEY" -e A2A_API_KEY=dev-key summary-critic
-
 # With Vertex AI and your local gcloud credentials (ADC):
 docker run --rm -p 7860:7860 \
   -v "$HOME/.config/gcloud:/home/user/.config/gcloud:ro" \
   -e GOOGLE_GENAI_USE_ENTERPRISE=true \
   -e GOOGLE_CLOUD_PROJECT=<project-id> -e GOOGLE_CLOUD_LOCATION=europe-west3 \
   -e A2A_API_KEY=dev-key summary-critic
+
+# Alternative - with a Gemini API key:
+docker run --rm -p 7860:7860 \
+  -e GOOGLE_API_KEY="$GOOGLE_API_KEY" -e A2A_API_KEY=dev-key summary-critic
 ```
 
 The main app then uses `SUMMARY_CRITIC_A2A_URL=http://localhost:7860`.

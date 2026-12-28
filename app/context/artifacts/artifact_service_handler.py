@@ -1,10 +1,9 @@
-"""Artifact service handler – wraps ADK GcsArtifactService for the application."""
+"""Artifact service handler – provides the shared ArtifactStorageService of the application."""
 
 import structlog
 
-from google.adk.artifacts import GcsArtifactService
-
 from app import config
+from app.context.artifacts.artifact_storage_service import ArtifactStorageService
 
 logger = structlog.get_logger(__name__)
 
@@ -17,7 +16,7 @@ class ArtifactServiceHandler:
     """
 
     def __init__(self) -> None:
-        self._service = GcsArtifactService(
+        self._service = ArtifactStorageService(
             bucket_name=config.GOOGLE_CLOUD_STORAGE_BUCKET,
         )
         logger.info(
@@ -26,7 +25,7 @@ class ArtifactServiceHandler:
         )
 
     @property
-    def service(self) -> GcsArtifactService:
+    def service(self) -> ArtifactStorageService:
         """The underlying ADK artifact service (required by ``Runner``)."""
         return self._service
 
