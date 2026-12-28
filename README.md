@@ -1,7 +1,7 @@
 # Agentic AI Engineering
 
 ## Project implementation for CAS 
-**IMPORTANT:** The project specific setup for the CAS is described in **section 6 - "Project implementation"**. There are some steps to follow in order to get everything working properly (e .g. spinning up Docker containers). 
+⚠️ **IMPORTANT:** The project specific setup for the CAS is described in **section 6 - "Project implementation"**. There are some steps to follow in order to get everything working properly (e .g. spinning up Docker containers). 
 
 The google cloud run instances have been stopped and can be activated if needed.
 
