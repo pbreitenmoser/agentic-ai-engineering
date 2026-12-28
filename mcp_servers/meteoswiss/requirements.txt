@@ -1,0 +1,6 @@
+# Runtime dependencies of the MeteoSwiss MCP container (versions tested with the
+# main project's uv.lock).
+httpx==0.29.0
+mcp==2.3.0
+pydantic==2.14.4
+uvicorn==0.55.0

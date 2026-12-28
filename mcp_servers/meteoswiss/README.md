@@ -46,6 +46,21 @@ uv run python -m mcp_servers.meteoswiss.server
 uv run python -m mcp_servers.meteoswiss.server --transport streamable-http --port 8081
 ```
 
+### With Docker
+
+The image is self-contained (the build context is this folder) and serves Streamable HTTP:
+
+```bash
+docker build -t meteoswiss-mcp mcp_servers/meteoswiss
+docker run --rm -p 8081:8081 meteoswiss-mcp
+```
+
+To let the summarizer agent use the container, set this in `.env` and restart the app:
+
+```bash
+METEOSWISS_MCP_URL=http://localhost:8081/mcp
+```
+
 Try it interactively with the MCP Inspector:
 
 ```bash
@@ -68,15 +83,13 @@ The chat backend forwards the tool's `structuredContent` to the browser as a
 **Option A (default, nothing to do):** the server runs as a stdio subprocess inside the
 app container. `deploy/Dockerfile` copies `mcp_servers/`.
 
-**Option B: separate Cloud Run service.** The same image runs with a different command.
+**Option B: separate Cloud Run service**, built from this folder's `Dockerfile`.
 The HTTP mode is stateless and honours `$PORT`:
 
 ```bash
 gcloud run deploy meteoswiss-mcp \
-  --image <same image as the app> \
+  --source mcp_servers/meteoswiss \
   --region europe-west3 \
-  --command python \
-  --args=-m,mcp_servers.meteoswiss.server,--transport,streamable-http \
   --no-allow-unauthenticated
 
 # then set on the app service:
