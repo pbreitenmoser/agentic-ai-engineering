@@ -1,5 +1,11 @@
 # Agentic AI Engineering
 
+## Project implementation for CAS 
+**IMPORTANT:** The project specific setup for the CAS is described in **section 6 - "Project implementation"**. There are some steps to follow in order to get everything working properly (e .g. spinning up Docker containers). 
+
+The google cloud run instances have been stopped and can be activated if needed.
+
+## Intro
 This guide walks you through setting up a GCP account, the Google Cloud CLI, and the agentic AI application that we will extend throughout the lecture. Follow all steps in order. By the end you will have the application running locally — a greeting agent will be ready to answer your questions and help you prepare for the upcoming sessions.
 
 ## 1. Prerequisites
@@ -225,9 +231,10 @@ When you open the chat, the **greeting agent** welcomes you. It is the default a
 To run the project, follow these steps:
 1. Setup everything above (default setup as per the base repo instructions)
 2. Go into `a2a_servers/summary_critic` and follow the README.md ("Run with Docker" and Option "With Vertex AI" preferred)
-3. Open the browser at http://localhost:8000/
-4. Switch to the `Wiki Report Agent`
-5. Ask a question (e.g. "Tell me about Brugg, Switzerland")
+3. (Optional): Go into `mcp_servers/meteoswiss` and follow the README.md ("Running it" -> "With Docker" preferred). If you prefer to run this from the app itself (without docker), just leave the `METEOSWISS_MCP_URL` in `.env` empty.
+4. Open the browser at http://localhost:8000/
+5. Switch to the `Wiki Report Agent`
+6. Ask a question (e.g. "Tell me about Brugg, Switzerland")
 
 ### Session state and session log
 - **Session state** (`app/context/state`): serializable key-value pairs saved in the ADK session
