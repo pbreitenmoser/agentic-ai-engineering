@@ -42,6 +42,9 @@ APIS=(
   artifactregistry.googleapis.com    # Artifact Registry (container images)
   logging.googleapis.com             # Cloud Logging
   secretmanager.googleapis.com       # Secret Manager (Summary Critic API key)
+  telemetry.googleapis.com           # OTLP endpoint for traces and metrics
+  cloudtrace.googleapis.com          # Cloud Trace
+  monitoring.googleapis.com          # Cloud Monitoring (metrics)
 )
 gcloud services enable "${APIS[@]}" --project="${PROJECT_ID}"
 echo ""
@@ -59,6 +62,10 @@ RUNTIME_ROLES=(
   # Logging – write structured logs (granted by default on Cloud Run,
   # but listed explicitly for completeness)
   roles/logging.logWriter
+
+  # OpenTelemetry – write traces and metrics
+  roles/cloudtrace.agent
+  roles/monitoring.metricWriter
 )
 
 for role in "${RUNTIME_ROLES[@]}"; do

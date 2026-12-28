@@ -2,6 +2,7 @@
 
 import base64
 import json
+from contextlib import aclosing
 
 import structlog
 from fastapi import WebSocket, WebSocketDisconnect
@@ -9,6 +10,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from app.config import DEFAULT_AGENT_ID
 from app.handlers.agent_team_handler import AgentTeamHandler
 from app.handlers.session_handler import session_handler
+from app.telemetry import chat_turn
 
 logger = structlog.get_logger(__name__)
 
@@ -153,16 +155,22 @@ class WebSocketConnectionHandler:
             except Exception:
                 logger.warning("Skipping malformed file attachment", name=f.get("name"))
 
-        logger.info(
-            "User message received",
-            connection_id=connection_id,
-            message=user_message,
-            file_count=len(file_parts),
-        )
+        with chat_turn(handler.agent_id, handler.session_id, file_count=len(file_parts)) as turn:
+            logger.info(
+                "User message received",
+                connection_id=connection_id,
+                message=user_message,
+                file_count=len(file_parts),
+            )
 
-        # Stream agent events back over the WebSocket
-        async for event_data in handler.stream_agent_response(user_message, files=file_parts):
-            await ws.send_json(event_data)
+            # Stream agent events back over the WebSocket. aclosing ends the agent run right
+            # away if the user disconnects, while the span of the turn is still open.
+            async with aclosing(
+                handler.stream_agent_response(user_message, files=file_parts)
+            ) as events:
+                async for event_data in events:
+                    turn.event(event_data["type"])
+                    await ws.send_json(event_data)
 
         # Signal that the full response stream is complete
         await ws.send_json({"type": "done"})

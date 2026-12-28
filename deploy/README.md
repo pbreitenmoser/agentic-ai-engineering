@@ -34,7 +34,7 @@ Cloud Run instance
         Agent Platform APIs
         (Sessions, Memory Bank, RAG Engine, Gemini)
         GCS (Artifacts)
-        Cloud Trace (OpenTelemetry)
+        Cloud Trace + Cloud Monitoring (OpenTelemetry)
 ```
 
 Services the app uses on Cloud Run:
@@ -80,24 +80,22 @@ gcloud artifacts repositories create agentic-ai-engineering \
   --location=europe-west3
 ```
 
-**3. Allow Cloud Trace export:**
+**3. Allow telemetry export:**
 
-OpenTelemetry traces (FastAPI HTTP spans + ADK agent/LLM/tool spans) are exported to **Cloud Trace** automatically on Cloud Run, over OTLP to the Telemetry API (`telemetry.googleapis.com`). Enable that API and give the runtime service account the `cloudtrace.agent` role, which includes the `telemetry.traces.write` permission:
+The app sends traces to **Cloud Trace** and metrics to **Cloud Monitoring** (see [1.9](#19-telemetry-opentelemetry)). `scripts/setup_iam.sh` from step 1 enables the APIs and grants the roles. If you ran an older version of the script, run it again, or run:
 
 ```bash
 PROJECT_ID=$(gcloud config get-value project)
 PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
 
-gcloud services enable telemetry.googleapis.com
+gcloud services enable telemetry.googleapis.com cloudtrace.googleapis.com monitoring.googleapis.com
 
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
-  --role="roles/cloudtrace.agent"
+for ROLE in roles/cloudtrace.agent roles/monitoring.metricWriter; do
+  gcloud projects add-iam-policy-binding $PROJECT_ID --condition=None \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="$ROLE"
+done
 ```
-
-View traces in **Cloud Console → Trace → Trace explorer**.
-
-To enable telemetry locally, set `OTEL_ENABLED=true` (requires `gcloud auth application-default login`). To keep only 10 % of traces, set `OTEL_TRACES_SAMPLER_RATIO=0.1`.
 
 **4. Point `deploy/service.yaml` at your bucket:**
 
@@ -105,7 +103,7 @@ Set `GOOGLE_CLOUD_STORAGE_BUCKET` in `deploy/service.yaml` to the bucket you cre
 
 **5. Set up the Summary Critic:**
 
-`deploy/service.yaml` reads the critic's API key from Secret Manager, and the deployment fails if the secret doesn't exist. Create it and give the runtime service account access (`PROJECT_NUMBER` is set in step 3):
+`deploy/service.yaml` reads the critic's API key from Secret Manager, and the deployment fails if the secret doesn't exist. Create it and give the runtime service account access (`PROJECT_NUMBER` is the number from `gcloud projects describe`, see step 3):
 
 ```bash
 openssl rand -hex 32 | tr -d '\n' | \
@@ -238,8 +236,9 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `AGENT_ENGINE_ID` | *(empty)* | Agent Runtime resource ID; empty means the app reuses the runtime named `agentic-ai-engineering-memory`, or creates it if none exists |
 | `SUMMARY_CRITIC_A2A_URL` | `https://summary-critic-…run.app` | URL of the Summary Critic service; empty skips the quality check |
 | `SUMMARY_CRITIC_A2A_API_KEY` | secret `summary-critic-api-key` | Bearer token of the critic, read from Secret Manager |
-| `OTEL_ENABLED` | `true` | Export traces to Cloud Trace |
-| `OTEL_TRACES_SAMPLER_RATIO` | `1.0` | Share of requests that are traced |
+| `OTEL_ENABLED` | `true` | Export traces and metrics |
+| `OTEL_TRACES_SAMPLER_RATIO` | `1.0` | Share of chat turns and requests that are traced; metrics always cover all of them |
+| `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS` | `false` | `true` puts prompts, answers and tool arguments on the spans |
 
 **Not set in `deploy/service.yaml`**, so the app's defaults from `app/config.py` apply. To change one, add it to the `env:` list in `deploy/service.yaml`:
 
@@ -248,3 +247,37 @@ Then open **http://localhost:8080** in your browser. The proxy adds your IAM tok
 | `EMBEDDING_MODEL` | `gemini-embedding-2` | Embedding model for Memory Bank |
 | `EMBEDDING_LOCATION` | `eu` | Endpoint for the Memory Bank embedding model (EU multi-region) |
 | `RAG_EMBEDDING_MODEL` | `text-embedding-005` | Embedding model used when the RAG corpus is created |
+
+### 1.9 Telemetry (OpenTelemetry)
+
+The setup is in `app/telemetry.py`. It is on by default on Cloud Run and off locally. To try it locally, set `OTEL_ENABLED=true` (needs `gcloud auth application-default login`); set `OTEL_SERVICE_NAME` as well to tell local data apart.
+
+**Traces** (Cloud Console → **Trace → Trace explorer**, filter by span name `chat.turn`). Every chat message is one trace:
+
+```
+chat.turn                              agent, session, outcome, time to first response
+└─ invoke_workflow wiki_report_agent
+   └─ invoke_agent / invoke_node …     one span per agent or workflow step
+      ├─ generate_content …            model and tokens
+      ├─ execute_tool …                tool calls, MCP calls
+      └─ POST /  (summary-critic)      continues in the Summary Critic service
+```
+
+- Log entries carry the trace ID, so a trace shows its logs and a log entry links to its trace.
+- Health checks and static files are not traced.
+- Prompts and answers are not on the spans, but the app's log entries in Cloud Logging contain the user messages.
+
+**Metrics** (Cloud Console → **Monitoring → Metrics explorer**). They are stored as `prometheus.googleapis.com/<name>/<type>` and exported once a minute.
+
+| Metric | Question it answers |
+|---|---|
+| `gen_ai.client.token.usage` | How many tokens does each agent and model use (costs)? |
+| `gen_ai.client.operation.duration` | How fast is the model? |
+| `gen_ai.invoke_agent.duration`, `gen_ai.execute_tool.duration` | Which agent or tool is slow? |
+| `app.chat.turn.duration` | How long does an answer take, and how many turns end in `ok`, `error` or `disconnected`? |
+| `app.chat.time_to_first_response` | How long do users wait for the first output? |
+| `app.wiki_report.runs` | How many reports succeed (`ok`, `not_found`, `fetch_failed`)? |
+| `app.summary_critic.reviews`, `app.summary_critic.score` | How good are the summaries, and is the critic reachable? |
+| `app.rag.searches` | Does the document search find anything (`ok`, `no_results`, `no_documents`, `error`)? |
+
+The first three rows come from ADK, the others from the app.

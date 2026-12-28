@@ -8,6 +8,7 @@ is created only when the user imports the first document.
 import structlog
 
 from app.context.rag.rag_engine_handler import rag_engine_handler
+from app.telemetry import record_rag_search
 
 logger = structlog.get_logger(__name__)
 
@@ -27,10 +28,14 @@ async def search_documents(query: str) -> dict:
     """
     try:
         if await rag_engine_handler.find_corpus() is None:
+            record_rag_search("no_documents")
             return {"status": "no_documents", "message": "The document collection is empty."}
         passages = await rag_engine_handler.search(query)
     except Exception as exc:
         logger.warning("Document search failed", exc_info=True)
+        record_rag_search("error")
         return {"status": "error", "message": f"The documents could not be searched: {exc}"}
     logger.info("Documents searched", query=query, passages=len(passages))
-    return {"status": "ok" if passages else "no_results", "passages": passages}
+    status = "ok" if passages else "no_results"
+    record_rag_search(status, len(passages))
+    return {"status": status, "passages": passages}

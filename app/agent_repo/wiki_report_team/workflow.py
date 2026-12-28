@@ -76,6 +76,7 @@ from app.context.state import (
     start_task,
     update_step,
 )
+from app.telemetry import record_critique, record_wiki_report
 
 logger = structlog.get_logger(__name__)
 
@@ -176,11 +177,13 @@ async def critique_summary(ctx: Context, node_input: dict):
             guidelines=CRITIC_GUIDELINES,
         )
     except SummaryCriticError as exc:
+        record_critique("unavailable")
         yield Event(
             message=f"⚠️ The Summary Critic is not reachable ({exc}). Continuing without review.",
             output={"verdict": "unavailable", "error": str(exc)},
         )
         return
+    record_critique(critique.get("verdict", "unknown"), critique.get("overall_score"))
     yield Event(message=critique.pop("markdown"), output=critique)
 
 
@@ -265,6 +268,7 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     if not selection.get("found") or not selection.get("title"):
         update_step(ctx.state, "find_article", "failed", selection.get("reason", ""))
         finish_task(ctx.state, "stopped", "No fitting Wikipedia article found.")
+        record_wiki_report("not_found")
         yield Event(
             message=f"😕 I couldn't find a fitting Wikipedia article. {selection.get('reason', '')}"
             "\n\nPlease rephrase your question or name the topic more precisely.",
@@ -280,6 +284,7 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
         update_step(ctx.state, "find_article", STEP_DONE, selection["title"])
         update_step(ctx.state, "fetch_article", "failed", "Article could not be loaded.")
         finish_task(ctx.state, "failed", "The article could not be loaded from Wikipedia.")
+        record_wiki_report("fetch_failed")
         yield Event(
             message=f"😕 The article **{selection['title']}** could not be loaded from Wikipedia.",
             output={"status": "fetch_failed"},
@@ -415,6 +420,7 @@ async def wiki_report_orchestrator(ctx: Context, node_input: Any):
     languages = " · ".join(f"{flag} {native}" for _, native, flag in LANGUAGES.values())
     update_step(ctx.state, "create_pdf", STEP_DONE, pdf["filename"])
     finish_task(ctx.state, "completed", f"PDF {pdf['filename']}")
+    record_wiki_report("ok", revisions=revisions)
     quality = (
         f"**Quality check:** {'✅ approved' if critique['verdict'] == 'approve' else '⚠️ not approved'}"
         f" by the Summary Critic ({critique['overall_score']}/5)  \n"

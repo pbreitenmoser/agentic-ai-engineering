@@ -12,9 +12,12 @@ from typing import Literal
 
 from google import genai
 from google.genai import types
+from opentelemetry import trace
 from pydantic import BaseModel, Field
 
 MODEL = os.getenv("CRITIC_MODEL", "gemini-3.5-flash")
+
+_tracer = trace.get_tracer("summary_critic")  # no-op unless telemetry.py enables tracing
 
 CRITERIA: dict[str, tuple[str, str]] = {
     "faithfulness": (
@@ -161,16 +164,25 @@ def _get_client() -> genai.Client:
 
 
 async def critique_summary(request: CritiqueRequest) -> Critique:
-    response = await _get_client().aio.models.generate_content(
-        model=MODEL,
-        contents=_build_prompt(request),
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=ModelCritique,
-            temperature=0.2,
-        ),
-    )
+    # Names follow the OpenTelemetry GenAI conventions. No prompts or answers on the span.
+    with _tracer.start_as_current_span(
+        f"generate_content {MODEL}",
+        kind=trace.SpanKind.CLIENT,
+        attributes={"gen_ai.operation.name": "generate_content", "gen_ai.request.model": MODEL},
+    ) as span:
+        response = await _get_client().aio.models.generate_content(
+            model=MODEL,
+            contents=_build_prompt(request),
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_mime_type="application/json",
+                response_schema=ModelCritique,
+                temperature=0.2,
+            ),
+        )
+        if usage := response.usage_metadata:
+            span.set_attribute("gen_ai.usage.input_tokens", usage.prompt_token_count or 0)
+            span.set_attribute("gen_ai.usage.output_tokens", usage.candidates_token_count or 0)
     result = ModelCritique.model_validate_json(response.text or "")
 
     for key in CRITERIA:

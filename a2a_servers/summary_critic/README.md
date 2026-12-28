@@ -32,6 +32,7 @@ The agent is built with the [A2A Python SDK](https://github.com/a2aproject/a2a-p
 |---|---|
 | `server.py` | Agent card, A2A JSON-RPC app (Starlette), bearer-token check, `/health` |
 | `executor.py` | `AgentExecutor`: A2A message → critique task with an artifact |
+| `telemetry.py` | Optional tracing to Cloud Trace (OpenTelemetry) |
 | `critic.py` | The prompt, the structured output schema (Pydantic) and the Gemini call |
 | `Dockerfile`, `requirements.txt` | Self-contained image; the build context is this folder |
 
@@ -61,6 +62,7 @@ The agent is built with the [A2A Python SDK](https://github.com/a2aproject/a2a-p
 | `CRITIC_MODEL` | `gemini-3.5-flash` | Gemini model |
 | `PORT` | `7860` | Listen port (Cloud Run sets `8080`) |
 | `PUBLIC_URL` | taken from the request | Base URL written into the agent card. Only needed if the host or proxy headers are wrong. |
+| `OTEL_ENABLED` | on on Cloud Run, else off | Export traces to Cloud Trace. The spans join the trace of the calling app. |
 
 ## Env setup
 ```bash
@@ -185,4 +187,4 @@ gcloud run deploy summary-critic --source a2a_servers/summary_critic --region eu
   --set-secrets A2A_API_KEY=summary-critic-api-key:latest
 ```
 
-The service account needs the role `roles/aiplatform.user`. Cloud Run sets `PORT=8080`, which the server uses.
+The service account needs the roles `roles/aiplatform.user` and `roles/cloudtrace.agent` (for tracing). Cloud Run sets `PORT=8080`, which the server uses.

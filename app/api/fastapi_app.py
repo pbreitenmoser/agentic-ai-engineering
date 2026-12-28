@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.agent_router import agent_router
 from app.api.v1.ws_router import ws_router
-from app.telemetry import configure_telemetry
+from app.telemetry import configure_telemetry, flush_telemetry
 
 logger = structlog.get_logger(__name__)
 
@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
         await meteoswiss_toolset.close()
     except Exception:
         logger.warning("Failed to close MeteoSwiss MCP toolset", exc_info=True)
+    await flush_telemetry()
 
 
 def create_app() -> FastAPI:
@@ -39,7 +40,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # ── OpenTelemetry → Cloud Trace (no-op locally unless OTEL_ENABLED=true) ─
+    # ── OpenTelemetry → Cloud Trace + Monitoring (no-op locally unless OTEL_ENABLED=true) ─
     configure_telemetry(app)
 
     # ── Mount static assets (CSS, JS, images) ─────────────────────────────

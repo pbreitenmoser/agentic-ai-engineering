@@ -18,6 +18,7 @@ Environment:
     CRITIC_MODEL         Gemini model (default gemini-3.5-flash)
     GOOGLE_API_KEY       Gemini Developer API key, or instead
     GOOGLE_GENAI_USE_ENTERPRISE=true + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION (ADC)
+    OTEL_ENABLED         traces to Cloud Trace (default: on on Cloud Run, off elsewhere)
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import contextvars
 import logging
 import os
 import secrets
+from contextlib import asynccontextmanager
 
 import uvicorn
 from a2a.server.apps import A2AStarletteApplication
@@ -46,6 +48,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .critic import MODEL
 from .executor import SummaryCriticExecutor
+from .telemetry import configure_telemetry, flush_telemetry
 
 logger = logging.getLogger("summary_critic")
 
@@ -159,8 +162,13 @@ def create_app() -> ASGIApp:
     async def health(_: Request) -> JSONResponse:
         return JSONResponse({"status": "ok", "agent": card.name, "version": VERSION, "model": MODEL})
 
-    app = a2a_app.build(routes=[Route("/health", health, methods=["GET"])])
-    return RequestContextMiddleware(app, api_key)
+    @asynccontextmanager
+    async def lifespan(_):
+        yield
+        await flush_telemetry()
+
+    app = a2a_app.build(routes=[Route("/health", health, methods=["GET"])], lifespan=lifespan)
+    return configure_telemetry(RequestContextMiddleware(app, api_key))
 
 
 def main() -> None:

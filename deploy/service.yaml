@@ -151,9 +151,10 @@ spec:
                   name: summary-critic-api-key
                   key: latest
 
-            # ── OpenTelemetry → Cloud Trace (OTLP, telemetry.googleapis.com) ─
-            # Needs the Telemetry API enabled and roles/cloudtrace.agent (or
-            # roles/telemetry.tracesWriter) on the runtime service account.
+            # ── OpenTelemetry → Cloud Trace + Monitoring (OTLP) ─────────────
+            # Needs the Telemetry API (telemetry.googleapis.com) enabled and
+            # roles/cloudtrace.agent and roles/monitoring.metricWriter on the
+            # runtime service account (see scripts/setup_iam.sh).
             # Telemetry auto-enables on Cloud Run (K_SERVICE present), but
             # being explicit makes the behaviour visible in `gcloud run
             # services describe`.
@@ -161,6 +162,9 @@ spec:
               value: "true"
             - name: OTEL_TRACES_SAMPLER_RATIO
               value: "1.0"
+            # "true" puts prompts, answers and tool arguments on the spans.
+            - name: ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS
+              value: "false"
 
             # ── Secrets ──────────────────────────────────────────────────
             # Inject a secret as an env var (the secret must already exist
