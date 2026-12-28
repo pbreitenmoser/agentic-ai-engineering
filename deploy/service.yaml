@@ -39,9 +39,12 @@ spec:
       # The revision name suffix is auto-generated; leave `name:` unset so
       # each deploy creates a new, immutable revision.
       annotations:
-        # Autoscaling bounds.
+        # Autoscaling bounds. Keep maxScale at 1: the app remembers the current
+        # session of each agent in process memory (SessionHandler), so a
+        # second instance would not find the session's files. Session affinity
+        # (below) is only best effort and does not guarantee this.
         autoscaling.knative.dev/minScale: "0"
-        autoscaling.knative.dev/maxScale: "3"
+        autoscaling.knative.dev/maxScale: "1"
 
         # 2nd-gen execution environment — strongly recommended for Python
         # apps that load heavy native deps (numpy, grpc, etc.).
@@ -64,8 +67,10 @@ spec:
       # CPU-bound vs IO-bound the agent is.
       containerConcurrency: 80
 
-      # Per-request timeout (seconds). LLM calls can be slow; allow 5 min.
-      timeoutSeconds: 300
+      # Per-request timeout (seconds). It also limits WebSocket connections: the
+      # chat is cut off when it expires, even during an answer. 3600 is the
+      # Cloud Run maximum; the chat UI reconnects afterwards.
+      timeoutSeconds: 3600
 
       # The runtime service account. Defaults to the Compute Engine SA if
       # omitted — uncomment and replace once you create a dedicated one.
